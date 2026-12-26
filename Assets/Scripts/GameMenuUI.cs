@@ -274,6 +274,9 @@ public class GameMenuUI : MonoBehaviour
 
     // Main Menu dynamic elements
     Text mainSaveBadgeText;
+    Text mainDifficultyHeaderText;
+    Text mainDifficultyDetailText;
+    readonly Dictionary<EnemyDifficultyTier, DifficultyButtonUI> mainDifficultyButtons = new Dictionary<EnemyDifficultyTier, DifficultyButtonUI>();
     Button mainStartFirstTimeBtn;
     Button mainContinueBtn;
     Text mainContinueSubText;
@@ -307,8 +310,7 @@ public class GameMenuUI : MonoBehaviour
     Text sfxPercentText;
     Slider uiSlider;
     Text uiPercentText;
-    Slider difficultySlider;
-    Text difficultyLabelText;
+    Text settingsDifficultyValueText;
 
     Button tabKeyboardBtn;
     Image tabKeyboardUnderline;
@@ -374,6 +376,19 @@ public class GameMenuUI : MonoBehaviour
         public Text bindLabel;
         public Button prevStepBtn;
         public Button nextStepBtn;
+    }
+
+    struct DifficultyButtonUI
+    {
+        public Button button;
+        public Image bg;
+        public Image border;
+        public Text titleLabel;
+        public Text statLabel;
+        public MenuButtonFX fx;
+        public Color accentBorder;
+        public Color accentBg;
+        public Color accentText;
     }
 
     // ==================== LIFECYCLE ====================
@@ -540,6 +555,7 @@ public class GameMenuUI : MonoBehaviour
 
     void StartRetryRun()
     {
+        GameSettings.LockEnemyDifficulty();
         CacheSceneReferences();
         if (playerAbsorber != null) playerAbsorber.ClearState();
         if (playerCombat != null)
@@ -556,6 +572,7 @@ public class GameMenuUI : MonoBehaviour
 
     void StartRunFromFreshScene(bool continueSaved, bool instantTransition = true)
     {
+        GameSettings.LockEnemyDifficulty();
         if (!continueSaved) EndlessMode.ResetAll();
 
         CacheSceneReferences();
@@ -1025,15 +1042,28 @@ public class GameMenuUI : MonoBehaviour
 
     // ==================== BUTTON ACTIONS ====================
 
+    void OnClickSelectDifficulty(EnemyDifficultyTier tier)
+    {
+        if (GameSettings.IsEnemyDifficultyLocked) return;
+        if (!GameSettings.TrySelectInitialDifficulty(tier, lockImmediately: true)) return;
+
+        PlayClickSound();
+        RefreshMainMenuDifficultyUI();
+        if (CurrentView == MenuView.MainMenu)
+            FocusDefaultButtonFor(MenuView.MainMenu);
+    }
+
     void OnClickStartFirstTime()
     {
         PlayClickSound();
+        GameSettings.LockEnemyDifficulty();
         LaunchFreshInfiniteRun();
     }
 
     void OnClickContinueGame()
     {
         PlayClickSound();
+        GameSettings.LockEnemyDifficulty();
         string savedArena = GameSaveData.SavedSceneName;
         string activeScene = SceneManager.GetActiveScene().name;
         if (GameSaveData.HasSave &&
@@ -1050,6 +1080,7 @@ public class GameMenuUI : MonoBehaviour
     void OnClickStartNewGame()
     {
         PlayClickSound();
+        GameSettings.LockEnemyDifficulty();
         LaunchFreshInfiniteRun();
     }
 
@@ -1324,6 +1355,8 @@ public class GameMenuUI : MonoBehaviour
             mainContinueSubText.text = $"ROUND {GameSaveData.SavedRound}";
         }
 
+        RefreshMainMenuDifficultyUI();
+
         if (mainFooterHintText != null)
         {
             string confirm = GameSettings.GetConfirmPromptLabel();
@@ -1350,9 +1383,96 @@ public class GameMenuUI : MonoBehaviour
             else if (spawner != null)
             {
                 int r = Mathf.Max(1, spawner.CurrentRound > 0 ? spawner.CurrentRound : spawner.PendingRound);
-                pauseStatsText.text = $"ROUND {r}   •   {spawner.TotalKills} ENEMIES SLAIN";
+                string diffName = GameSettings.GetDifficultyLabel(GameSettings.DifficultyTier);
+                pauseStatsText.text = $"ROUND {r}   •   {spawner.TotalKills} ENEMIES SLAIN   •   {diffName}";
             }
         }
+    }
+
+    void RefreshMainMenuDifficultyUI()
+    {
+        bool locked = GameSettings.IsEnemyDifficultyLocked;
+        EnemyDifficultyTier activeTier = GameSettings.DifficultyTier;
+
+        if (mainDifficultyHeaderText != null)
+        {
+            mainDifficultyHeaderText.text = locked
+                ? $"ENEMY DIFFICULTY  •  {GameSettings.GetDifficultyLabel(activeTier)} (LOCKED)"
+                : "ENEMY DIFFICULTY  •  SELECT ONCE";
+            mainDifficultyHeaderText.color = locked ? ColTextGold : ColTextPrimary;
+        }
+
+        if (mainDifficultyDetailText != null)
+        {
+            string summary = GameSettings.GetDifficultySummary(activeTier);
+            mainDifficultyDetailText.text = locked
+                ? $"{summary}   •   PERMANENTLY LOCKED"
+                : $"{summary}   •   LOCKS ONCE SELECTED";
+            mainDifficultyDetailText.color = locked ? ColTextMuted : ColTextGold;
+        }
+
+        foreach (var kv in mainDifficultyButtons)
+        {
+            var tier = kv.Key;
+            var ui = kv.Value;
+            bool isSelected = tier == activeTier;
+
+            if (ui.button != null) ui.button.interactable = !locked;
+            if (ui.fx != null) ui.fx.enabled = !locked;
+
+            if (locked)
+            {
+                if (isSelected)
+                {
+                    if (ui.bg != null) ui.bg.color = ui.accentBg;
+                    if (ui.border != null) ui.border.color = ui.accentBorder;
+                    if (ui.titleLabel != null) ui.titleLabel.color = ui.accentText;
+                    if (ui.statLabel != null)
+                    {
+                        ui.statLabel.text = "LOCKED  •  " + GameSettings.GetDifficultyShortStats(tier);
+                        ui.statLabel.color = ColTextPrimary;
+                    }
+                }
+                else
+                {
+                    if (ui.bg != null) ui.bg.color = new Color(0.05f, 0.055f, 0.085f, 0.42f);
+                    if (ui.border != null) ui.border.color = new Color(0.35f, 0.35f, 0.40f, 0.22f);
+                    if (ui.titleLabel != null) ui.titleLabel.color = new Color(0.50f, 0.52f, 0.58f, 0.42f);
+                    if (ui.statLabel != null)
+                    {
+                        ui.statLabel.text = GameSettings.GetDifficultyShortStats(tier);
+                        ui.statLabel.color = new Color(0.45f, 0.47f, 0.54f, 0.35f);
+                    }
+                }
+                if (ui.button != null) ui.button.transform.localScale = Vector3.one;
+            }
+            else
+            {
+                Color bgIdle = isSelected ? ui.accentBg : ColButtonIdle;
+                Color borderIdle = isSelected ? ui.accentBorder : ColBorderMuted;
+                Color titleIdle = isSelected ? ui.accentText : ColTextPrimary;
+                if (ui.bg != null) ui.bg.color = bgIdle;
+                if (ui.border != null) ui.border.color = borderIdle;
+                if (ui.titleLabel != null) ui.titleLabel.color = titleIdle;
+                if (ui.statLabel != null)
+                {
+                    ui.statLabel.text = GameSettings.GetDifficultyShortStats(tier);
+                    ui.statLabel.color = isSelected ? ColTextPrimary : ColTextMuted;
+                }
+                if (ui.fx != null)
+                {
+                    ui.fx.UpdateIdleColors(bgIdle, borderIdle, titleIdle);
+                }
+            }
+        }
+    }
+
+    void PreviewDifficultyOnMainMenu(EnemyDifficultyTier tier)
+    {
+        if (GameSettings.IsEnemyDifficultyLocked || mainDifficultyDetailText == null) return;
+        mainDifficultyDetailText.text =
+            $"{GameSettings.GetDifficultyLabel(tier)}: {GameSettings.GetDifficultySummary(tier)}   •   LOCKS ONCE SELECTED";
+        mainDifficultyDetailText.color = ColTextGold;
     }
 
     void RefreshSettingsPanel()
@@ -1361,13 +1481,22 @@ public class GameMenuUI : MonoBehaviour
         if (masterSlider != null) masterSlider.value = GameSettings.MasterVolume;
         if (sfxSlider != null) sfxSlider.value = GameSettings.SfxVolume;
         if (uiSlider != null) uiSlider.value = GameSettings.UiVolume;
-        if (difficultySlider != null) difficultySlider.value = Mathf.InverseLerp(0.5f, 3.0f, GameSettings.EnemyDifficulty);
         suppressSliderCallbacks = false;
 
         if (masterPercentText != null) masterPercentText.text = Mathf.RoundToInt(GameSettings.MasterVolume * 100f) + "%";
         if (sfxPercentText != null) sfxPercentText.text = Mathf.RoundToInt(GameSettings.SfxVolume * 100f) + "%";
         if (uiPercentText != null) uiPercentText.text = Mathf.RoundToInt(GameSettings.UiVolume * 100f) + "%";
-        if (difficultyLabelText != null) difficultyLabelText.text = GameSettings.GetDifficultyLabel(GameSettings.EnemyDifficulty);
+
+        if (settingsDifficultyValueText != null)
+        {
+            var tier = GameSettings.DifficultyTier;
+            string label = GameSettings.GetDifficultyLabel(tier);
+            string summary = GameSettings.GetDifficultySummary(tier);
+            settingsDifficultyValueText.text = GameSettings.IsEnemyDifficultyLocked
+                ? $"{label}  (LOCKED)   •   {summary}"
+                : $"{label}   •   CHOOSE ONCE ON MAIN MENU";
+            settingsDifficultyValueText.color = GameSettings.IsEnemyDifficultyLocked ? ColTextGold : ColTextMuted;
+        }
 
         // Controls tab highlights
         if (tabKeyboardUnderline != null) tabKeyboardUnderline.enabled = !showingControllerTab;
@@ -2586,7 +2715,7 @@ void InitPortalVideoPlayers()
         var stackRT = stackGO.GetComponent<RectTransform>();
         stackRT.anchorMin = stackRT.anchorMax = new Vector2(0.5f, 0.52f);
         stackRT.pivot = new Vector2(0.5f, 0.5f);
-        stackRT.sizeDelta = new Vector2(760f, 820f);
+        stackRT.sizeDelta = new Vector2(760f, 920f);
 
         var vlg = stackGO.GetComponent<VerticalLayoutGroup>();
         vlg.childAlignment = TextAnchor.MiddleCenter;
@@ -2594,7 +2723,7 @@ void InitPortalVideoPlayers()
         vlg.childControlHeight = false;
         vlg.childForceExpandWidth = false;
         vlg.childForceExpandHeight = false;
-        vlg.spacing = 16f;
+        vlg.spacing = 13f;
 
         // Eyebrow
         var eyebrow = CreateText("Eyebrow", stackRT, "—  SHADOW ARENA  —", 22, GameFonts.Heading, TextAnchor.MiddleCenter, ColTextGold, FontStyle.Bold);
@@ -2607,8 +2736,8 @@ void InitPortalVideoPlayers()
         // Ornamental Divider
         CreateDivider("TitleDivider", stackRT, 540f, 6f, ColBorderGold);
 
-        // Spacer
-        CreateSpacer("Spacer1", stackRT, 10f);
+        // One-time Enemy Difficulty selector (Main Menu only; permanently locks once selected or started)
+        BuildMainMenuDifficultySelector(stackRT);
 
         // Save status badge (shown only on 2nd+ time when HasSave is true)
         mainSaveBadgeText = CreateText("SaveBadge", stackRT, "", 20, bodyFont, TextAnchor.MiddleCenter, ColTextGold, FontStyle.Bold);
@@ -2635,6 +2764,113 @@ void InitPortalVideoPlayers()
         hintRT.pivot = new Vector2(0.5f, 0f);
         hintRT.anchoredPosition = new Vector2(0f, 34f);
         hintRT.sizeDelta = new Vector2(900f, 32f);
+    }
+
+    void BuildMainMenuDifficultySelector(RectTransform parent)
+    {
+        var sectionGO = new GameObject("DifficultySection", typeof(RectTransform), typeof(VerticalLayoutGroup));
+        sectionGO.transform.SetParent(parent, false);
+        var sectionRT = sectionGO.GetComponent<RectTransform>();
+        sectionRT.sizeDelta = new Vector2(640f, 128f);
+
+        var vlg = sectionGO.GetComponent<VerticalLayoutGroup>();
+        vlg.spacing = 6f;
+        vlg.childAlignment = TextAnchor.MiddleCenter;
+        vlg.childControlWidth = false;
+        vlg.childControlHeight = false;
+        vlg.childForceExpandWidth = false;
+        vlg.childForceExpandHeight = false;
+
+        mainDifficultyHeaderText = CreateText("DifficultyHeader", sectionRT,
+            "ENEMY DIFFICULTY  •  SELECT ONCE", 16, bodyFont, TextAnchor.MiddleCenter, ColTextGold, FontStyle.Bold);
+        mainDifficultyHeaderText.rectTransform.sizeDelta = new Vector2(620f, 24f);
+
+        var rowGO = new GameObject("DifficultyRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+        rowGO.transform.SetParent(sectionRT, false);
+        rowGO.GetComponent<RectTransform>().sizeDelta = new Vector2(584f, 66f);
+
+        var hlg = rowGO.GetComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 14f;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = false;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+
+        CreateMainDifficultyButton(rowGO.transform, EnemyDifficultyTier.Normal,
+            accentBg: ColButtonPrimary,
+            accentHover: ColButtonPrimaryH,
+            accentBorder: ColBorderGold,
+            accentText: ColTextGold);
+
+        CreateMainDifficultyButton(rowGO.transform, EnemyDifficultyTier.Hard,
+            accentBg: new Color(0.24f, 0.13f, 0.06f, 0.96f),
+            accentHover: new Color(0.35f, 0.19f, 0.08f, 0.98f),
+            accentBorder: new Color(0.95f, 0.56f, 0.22f, 0.98f),
+            accentText: new Color(1.0f, 0.72f, 0.36f, 1.0f));
+
+        CreateMainDifficultyButton(rowGO.transform, EnemyDifficultyTier.ExtraHard,
+            accentBg: ColButtonDanger,
+            accentHover: ColButtonDangerH,
+            accentBorder: ColBorderCrimson,
+            accentText: new Color(1.0f, 0.44f, 0.42f, 1.0f));
+
+        mainDifficultyDetailText = CreateText("DifficultyDetail", sectionRT,
+            "", 15, bodyFont, TextAnchor.MiddleCenter, ColTextMuted, FontStyle.Normal);
+        mainDifficultyDetailText.rectTransform.sizeDelta = new Vector2(680f, 24f);
+    }
+
+    void CreateMainDifficultyButton(Transform parent, EnemyDifficultyTier tier,
+        Color accentBg, Color accentHover, Color accentBorder, Color accentText)
+    {
+        var go = new GameObject("DiffBtn_" + tier, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(184f, 64f);
+
+        var bg = go.GetComponent<Image>();
+        bg.sprite = spritePanel;
+        bg.type = Image.Type.Sliced;
+        bg.color = ColButtonIdle;
+
+        var border = CreateBorderOverlay(rt, ColBorderMuted);
+
+        var titleLbl = CreateText("Title", rt, GameSettings.GetDifficultyLabel(tier),
+            20, GameFonts.Heading, TextAnchor.MiddleCenter, ColTextPrimary, FontStyle.Bold);
+        var titleRT = titleLbl.rectTransform;
+        titleRT.anchorMin = new Vector2(0f, 0.44f);
+        titleRT.anchorMax = new Vector2(1f, 0.96f);
+        titleRT.offsetMin = new Vector2(6f, 0f);
+        titleRT.offsetMax = new Vector2(-6f, 0f);
+
+        var statLbl = CreateText("Stats", rt, GameSettings.GetDifficultyShortStats(tier),
+            12, GameFonts.Label, TextAnchor.MiddleCenter, ColTextMuted, FontStyle.Normal);
+        var statRT = statLbl.rectTransform;
+        statRT.anchorMin = new Vector2(0f, 0.06f);
+        statRT.anchorMax = new Vector2(1f, 0.46f);
+        statRT.offsetMin = new Vector2(6f, 0f);
+        statRT.offsetMax = new Vector2(-6f, 0f);
+
+        var btn = go.GetComponent<Button>();
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.AddListener(() => OnClickSelectDifficulty(tier));
+
+        var fx = go.AddComponent<MenuButtonFX>();
+        fx.Init(this, bg, border, titleLbl, ColButtonIdle, accentHover, ColBorderMuted, accentBorder, ColTextPrimary, accentText, hoverScale: 1.04f,
+            onHighlight: () => PreviewDifficultyOnMainMenu(tier));
+
+        mainDifficultyButtons[tier] = new DifficultyButtonUI
+        {
+            button = btn,
+            bg = bg,
+            border = border,
+            titleLabel = titleLbl,
+            statLabel = statLbl,
+            fx = fx,
+            accentBorder = accentBorder,
+            accentBg = accentBg,
+            accentText = accentText
+        };
     }
 
     // ---------- PAUSE MENU ----------
@@ -2766,19 +3002,23 @@ void InitPortalVideoPlayers()
             PlaySliderTick();
         });
 
-        CreateVolumeRow(card, "Enemy Finish Difficulty", out difficultySlider, out difficultyLabelText, val =>
-        {
-            if (suppressSliderCallbacks) return;
-            float snapped = Mathf.Round(Mathf.Lerp(0.5f, 3.0f, val) * 10f) / 10f;
-            GameSettings.EnemyDifficulty = snapped;
-            if (difficultyLabelText != null) difficultyLabelText.text = GameSettings.GetDifficultyLabel(snapped);
-            PlaySliderTick();
-        });
-        if (difficultyLabelText != null)
-        {
-            difficultyLabelText.fontSize = 15;
-            difficultyLabelText.rectTransform.sizeDelta = new Vector2(165f, 38f);
-        }
+        // Read-only Enemy Difficulty display (cannot be changed in Settings; set once from Main Menu)
+        var diffRowGO = new GameObject("SettingsDifficultyRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+        diffRowGO.transform.SetParent(card, false);
+        diffRowGO.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
+        var diffHLG = diffRowGO.GetComponent<HorizontalLayoutGroup>();
+        diffHLG.spacing = 18f;
+        diffHLG.childAlignment = TextAnchor.MiddleLeft;
+        diffHLG.childControlWidth = false;
+        diffHLG.childControlHeight = false;
+        diffHLG.childForceExpandWidth = false;
+        diffHLG.childForceExpandHeight = false;
+
+        var diffRowLabel = CreateText("Label", diffRowGO.transform as RectTransform, "Enemy Difficulty", 21, bodyFont, TextAnchor.MiddleLeft, ColTextPrimary, FontStyle.Normal);
+        diffRowLabel.rectTransform.sizeDelta = new Vector2(250f, 34f);
+
+        settingsDifficultyValueText = CreateText("Value", diffRowGO.transform as RectTransform, "", 17, bodyFont, TextAnchor.MiddleLeft, ColTextGold, FontStyle.Bold);
+        settingsDifficultyValueText.rectTransform.sizeDelta = new Vector2(760f, 34f);
 
         CreateDivider("MidDivider", card, 960f, 3f, ColBorderMuted);
 
@@ -3541,6 +3781,7 @@ void InitPortalVideoPlayers()
     class MenuButtonFX : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
     {
         GameMenuUI owner;
+        Button button;
         Image bg;
         Image border;
         Text label;
@@ -3548,15 +3789,18 @@ void InitPortalVideoPlayers()
         Color borderIdle, borderHover;
         Color txtIdle, txtHover;
         float hoverScale = 1.03f;
+        Action onHighlight;
 
         bool hovered;
         bool selected;
         float blend;
 
         public void Init(GameMenuUI menuOwner, Image bgImg, Image borderImg, Text labelTxt,
-            Color idleBg, Color hovBg, Color idleBorder, Color hovBorder, Color idleTxt, Color hovTxt, float hoverScale = 1.03f)
+            Color idleBg, Color hovBg, Color idleBorder, Color hovBorder, Color idleTxt, Color hovTxt,
+            float hoverScale = 1.03f, Action onHighlight = null)
         {
             owner = menuOwner;
+            button = GetComponent<Button>();
             bg = bgImg;
             border = borderImg;
             label = labelTxt;
@@ -3567,7 +3811,17 @@ void InitPortalVideoPlayers()
             txtIdle = idleTxt;
             txtHover = hovTxt;
             this.hoverScale = hoverScale;
+            this.onHighlight = onHighlight;
         }
+
+        public void UpdateIdleColors(Color idleBg, Color idleBorder, Color idleTxt)
+        {
+            bgIdle = idleBg;
+            borderIdle = idleBorder;
+            txtIdle = idleTxt;
+        }
+
+        bool IsInteractable => enabled && (button == null || button.interactable);
 
         void OnDisable()
         {
@@ -3579,8 +3833,10 @@ void InitPortalVideoPlayers()
 
         public void OnPointerEnter(PointerEventData eventData)
         {
+            if (!IsInteractable) return;
             hovered = true;
             if (owner != null) owner.PlayHoverSound();
+            onHighlight?.Invoke();
         }
 
         public void OnPointerExit(PointerEventData eventData)
@@ -3590,8 +3846,10 @@ void InitPortalVideoPlayers()
 
         public void OnSelect(BaseEventData eventData)
         {
+            if (!IsInteractable) return;
             selected = true;
             if (!hovered && owner != null) owner.PlayHoverSound();
+            onHighlight?.Invoke();
         }
 
         public void OnDeselect(BaseEventData eventData)
@@ -3601,6 +3859,7 @@ void InitPortalVideoPlayers()
 
         void Update()
         {
+            if (!IsInteractable) return;
             // Keep rebind listening highlight intact while rebinding this button
             if (owner != null && owner.rebindActive) return;
 

@@ -371,6 +371,7 @@ public static class GameSaveData
     {
         // Endless records are arena progress, so a fresh game clears them too.
         EndlessMode.ResetAll();
+        GameSettings.ResetEnemyDifficultyForFreshSave();
 
         PlayerPrefs.DeleteKey(KeyHasPlayed);
         PlayerPrefs.DeleteKey(KeyIntroWatched);

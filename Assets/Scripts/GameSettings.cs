@@ -20,6 +20,14 @@ public enum GameAction
     UseAbility = 10
 }
 
+/// <summary>Discrete enemy difficulty tiers selectable once from the Main Menu.</summary>
+public enum EnemyDifficultyTier
+{
+    Normal = 0,
+    Hard = 1,
+    ExtraHard = 2
+}
+
 /// <summary>Preferred input prompt / device selection in Settings.</summary>
 public enum InputDeviceMode
 {
@@ -225,6 +233,8 @@ public static class GameSettings
     const string KeySfxVol = "FK_Vol_Sfx";
     const string KeyUiVol = "FK_Vol_Ui";
     const string KeyEnemyDifficulty = "FK_EnemyDifficulty";
+    const string KeyEnemyDifficultyTier = "FK_EnemyDifficultyTier";
+    const string KeyEnemyDifficultyLocked = "FK_EnemyDifficultyLocked";
     const string KeyInputMode = "FK_InputMode";
     const string KeyControllerRumble = "FK_ControllerRumble";
     const string KeyKbPrefix = "FK_Bind_KB_";
@@ -237,7 +247,10 @@ public static class GameSettings
     const float DefaultMasterVolume = 1.0f;
     const float DefaultSfxVolume = 0.85f;
     const float DefaultUiVolume = 0.80f;
-    const float DefaultEnemyDifficulty = 1.0f;
+    const EnemyDifficultyTier DefaultEnemyDifficultyTier = EnemyDifficultyTier.Normal;
+    const float NormalDifficultyMultiplier = 1.0f;
+    const float HardDifficultyMultiplier = 1.5f;
+    const float ExtraHardDifficultyMultiplier = 2.2f;
 
     public static readonly GameAction[] AllActions =
     {
@@ -280,7 +293,9 @@ public static class GameSettings
     static float masterVolume = DefaultMasterVolume;
     static float sfxVolume = DefaultSfxVolume;
     static float uiVolume = DefaultUiVolume;
-    static float enemyDifficulty = DefaultEnemyDifficulty;
+    static EnemyDifficultyTier enemyDifficultyTier = DefaultEnemyDifficultyTier;
+    static float enemyDifficulty = NormalDifficultyMultiplier;
+    static bool enemyDifficultyLocked;
     static InputDeviceMode deviceMode = InputDeviceMode.Auto;
     static bool controllerRumbleEnabled = true;
     static bool lastUsedGamepad;
@@ -369,10 +384,33 @@ public static class GameSettings
 
     // ==================== ENEMY DIFFICULTY ====================
 
+    public static readonly EnemyDifficultyTier[] AllDifficultyTiers =
+    {
+        EnemyDifficultyTier.Normal,
+        EnemyDifficultyTier.Hard,
+        EnemyDifficultyTier.ExtraHard
+    };
+
     /// <summary>
-    /// Global multiplier for how difficult enemies and bosses are to finish
-    /// (0.5 = Easy, 1.0 = Normal, 1.5 = Hard, 2.0 = Brutal, 3.0 = Nightmare).
-    /// Scales enemy health, damage, attack speed/cooldowns, and defensive combo breaks.
+    /// True once the player has made their initial difficulty choice from the Main Menu
+    /// (or started a run). Once locked, enemy difficulty can no longer be changed.
+    /// </summary>
+    public static bool IsEnemyDifficultyLocked
+    {
+        get { EnsureInitialized(); return enemyDifficultyLocked; }
+    }
+
+    /// <summary>Active enemy difficulty tier (Normal, Hard, or Extra Hard).</summary>
+    public static EnemyDifficultyTier DifficultyTier
+    {
+        get { EnsureInitialized(); return enemyDifficultyTier; }
+    }
+
+    /// <summary>
+    /// Global multiplier for how difficult enemies and bosses are
+    /// (1.0 = Normal, 1.5 = Hard, 2.2 = Extra Hard).
+    /// Scales enemy health, damage, attack aggression, and movement speed.
+    /// Ignored on write once <see cref="IsEnemyDifficultyLocked"/> is true.
     /// </summary>
     public static float EnemyDifficulty
     {
@@ -380,13 +418,86 @@ public static class GameSettings
         set
         {
             EnsureInitialized();
-            float clamped = Mathf.Clamp(value, 0.5f, 3.0f);
-            if (Mathf.Approximately(enemyDifficulty, clamped)) return;
-            enemyDifficulty = clamped;
-            PlayerPrefs.SetFloat(KeyEnemyDifficulty, enemyDifficulty);
-            PlayerPrefs.Save();
-            OnSettingsChanged?.Invoke();
+            if (enemyDifficultyLocked) return;
+            SetDifficultyTierInternal(MapFloatToDifficultyTier(value), lockAfter: false);
         }
+    }
+
+    /// <summary>
+    /// Selects the initial enemy difficulty from the Main Menu.
+    /// Succeeds only while <see cref="IsEnemyDifficultyLocked"/> is false; once locked,
+    /// subsequent calls return false without changing the difficulty.
+    /// </summary>
+    public static bool TrySelectInitialDifficulty(EnemyDifficultyTier tier, bool lockImmediately = true)
+    {
+        EnsureInitialized();
+        if (enemyDifficultyLocked) return false;
+        SetDifficultyTierInternal(tier, lockAfter: lockImmediately);
+        return true;
+    }
+
+    /// <summary>Permanently locks the currently selected enemy difficulty so it cannot be changed again.</summary>
+    public static void LockEnemyDifficulty()
+    {
+        EnsureInitialized();
+        if (enemyDifficultyLocked) return;
+        enemyDifficultyLocked = true;
+        PlayerPrefs.SetInt(KeyEnemyDifficultyTier, (int)enemyDifficultyTier);
+        PlayerPrefs.SetFloat(KeyEnemyDifficulty, enemyDifficulty);
+        PlayerPrefs.SetInt(KeyEnemyDifficultyLocked, 1);
+        PlayerPrefs.Save();
+        OnSettingsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Clears the persisted difficulty lock when all save data is wiped for a fresh first-time test.
+    /// Never invoked by the in-game Settings "Reset Defaults" action.
+    /// </summary>
+    public static void ResetEnemyDifficultyForFreshSave()
+    {
+        EnsureInitialized();
+        enemyDifficultyTier = DefaultEnemyDifficultyTier;
+        enemyDifficulty = GetDifficultyMultiplier(enemyDifficultyTier);
+        enemyDifficultyLocked = false;
+        PlayerPrefs.DeleteKey(KeyEnemyDifficultyTier);
+        PlayerPrefs.DeleteKey(KeyEnemyDifficulty);
+        PlayerPrefs.DeleteKey(KeyEnemyDifficultyLocked);
+        PlayerPrefs.Save();
+        OnSettingsChanged?.Invoke();
+    }
+
+    static void SetDifficultyTierInternal(EnemyDifficultyTier tier, bool lockAfter)
+    {
+        float mult = GetDifficultyMultiplier(tier);
+        bool changed = enemyDifficultyTier != tier || !Mathf.Approximately(enemyDifficulty, mult) || (lockAfter && !enemyDifficultyLocked);
+        enemyDifficultyTier = tier;
+        enemyDifficulty = mult;
+        if (lockAfter) enemyDifficultyLocked = true;
+
+        PlayerPrefs.SetInt(KeyEnemyDifficultyTier, (int)enemyDifficultyTier);
+        PlayerPrefs.SetFloat(KeyEnemyDifficulty, enemyDifficulty);
+        if (enemyDifficultyLocked)
+            PlayerPrefs.SetInt(KeyEnemyDifficultyLocked, 1);
+        PlayerPrefs.Save();
+
+        if (changed) OnSettingsChanged?.Invoke();
+    }
+
+    public static float GetDifficultyMultiplier(EnemyDifficultyTier tier)
+    {
+        switch (tier)
+        {
+            case EnemyDifficultyTier.Hard:      return HardDifficultyMultiplier;
+            case EnemyDifficultyTier.ExtraHard: return ExtraHardDifficultyMultiplier;
+            default:                            return NormalDifficultyMultiplier;
+        }
+    }
+
+    public static EnemyDifficultyTier MapFloatToDifficultyTier(float difficulty)
+    {
+        if (difficulty >= 1.85f) return EnemyDifficultyTier.ExtraHard;
+        if (difficulty >= 1.25f) return EnemyDifficultyTier.Hard;
+        return EnemyDifficultyTier.Normal;
     }
 
     public static float ComputeDifficultyHealthMult(float difficulty) => Mathf.Clamp(difficulty, 0.25f, 4.0f);
@@ -394,24 +505,62 @@ public static class GameSettings
     public static float ComputeDifficultyDamageMult(float difficulty)
     {
         float d = Mathf.Clamp(difficulty, 0.25f, 4.0f);
-        return d <= 1f ? Mathf.Lerp(0.55f, 1.0f, (d - 0.25f) / 0.75f)
-                       : Mathf.Lerp(1.0f, 2.15f, (d - 1.0f) / 3.0f);
+        if (d <= 1f) return Mathf.Lerp(0.55f, 1.0f, (d - 0.25f) / 0.75f);
+        return Mathf.Clamp(1.0f + (d - 1.0f) * 0.5f, 1.0f, 2.5f);
     }
 
     public static float ComputeDifficultyAggressionMult(float difficulty)
     {
         float d = Mathf.Clamp(difficulty, 0.25f, 4.0f);
-        return d <= 1f ? Mathf.Lerp(0.75f, 1.0f, (d - 0.25f) / 0.75f)
-                       : Mathf.Lerp(1.0f, 1.55f, (d - 1.0f) / 3.0f);
+        if (d <= 1f) return Mathf.Lerp(0.75f, 1.0f, (d - 0.25f) / 0.75f);
+        if (d <= 1.5f) return Mathf.Lerp(1.0f, 1.20f, (d - 1.0f) / 0.5f);
+        return Mathf.Clamp(1.20f + (d - 1.5f) * (0.25f / 0.7f), 1.20f, 1.85f);
     }
 
-    public static string GetDifficultyLabel(float difficulty)
+    /// <summary>
+    /// Movement speed multiplier applied to all enemies and bosses by difficulty.
+    /// Every difficulty tier increases enemy speed: Normal = 1.10x (+10%),
+    /// Hard = 1.30x (+30%), Extra Hard = 1.50x (+50%).
+    /// </summary>
+    public static float ComputeDifficultySpeedMult(float difficulty)
     {
-        if (difficulty <= 0.65f) return $"EASY ({difficulty:0.0}x)";
-        if (difficulty <= 1.15f) return $"NORMAL ({difficulty:0.0}x)";
-        if (difficulty <= 1.65f) return $"HARD ({difficulty:0.0}x)";
-        if (difficulty <= 2.35f) return $"BRUTAL ({difficulty:0.0}x)";
-        return $"NIGHTMARE ({difficulty:0.0}x)";
+        float d = Mathf.Clamp(difficulty, 0.25f, 4.0f);
+        if (d < 1.0f) return Mathf.Lerp(0.95f, 1.10f, Mathf.InverseLerp(0.25f, 1.0f, d));
+        if (d <= 1.5f) return Mathf.Lerp(1.10f, 1.30f, (d - 1.0f) / 0.5f);
+        return Mathf.Clamp(1.30f + (d - 1.5f) * (0.20f / 0.7f), 1.30f, 1.85f);
+    }
+
+    public static float GetDifficultySpeedMult(EnemyDifficultyTier tier) =>
+        ComputeDifficultySpeedMult(GetDifficultyMultiplier(tier));
+
+    public static string GetDifficultyLabel(EnemyDifficultyTier tier)
+    {
+        switch (tier)
+        {
+            case EnemyDifficultyTier.Hard:      return "HARD";
+            case EnemyDifficultyTier.ExtraHard: return "EXTRA HARD";
+            default:                            return "NORMAL";
+        }
+    }
+
+    public static string GetDifficultyLabel(float difficulty) =>
+        GetDifficultyLabel(MapFloatToDifficultyTier(difficulty));
+
+    public static string GetDifficultyShortStats(EnemyDifficultyTier tier)
+    {
+        float d = GetDifficultyMultiplier(tier);
+        float hp = ComputeDifficultyHealthMult(d);
+        int speedBonusPct = Mathf.RoundToInt((ComputeDifficultySpeedMult(d) - 1f) * 100f);
+        return $"{hp:0.0}x HP  •  +{speedBonusPct}% SPD";
+    }
+
+    public static string GetDifficultySummary(EnemyDifficultyTier tier)
+    {
+        float d = GetDifficultyMultiplier(tier);
+        float hp = ComputeDifficultyHealthMult(d);
+        float dmg = ComputeDifficultyDamageMult(d);
+        int speedBonusPct = Mathf.RoundToInt((ComputeDifficultySpeedMult(d) - 1f) * 100f);
+        return $"{hp:0.0}x HP  •  {dmg:0.##}x DMG  •  +{speedBonusPct}% ENEMY SPEED";
     }
 
     // ==================== INPUT DEVICE MODE ====================
@@ -1089,7 +1238,25 @@ public static class GameSettings
         masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyMasterVol, DefaultMasterVolume));
         sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeySfxVol, DefaultSfxVolume));
         uiVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyUiVol, DefaultUiVolume));
-        enemyDifficulty = Mathf.Clamp(PlayerPrefs.GetFloat(KeyEnemyDifficulty, DefaultEnemyDifficulty), 0.5f, 3.0f);
+
+        if (PlayerPrefs.HasKey(KeyEnemyDifficultyTier))
+        {
+            int rawTier = PlayerPrefs.GetInt(KeyEnemyDifficultyTier, (int)DefaultEnemyDifficultyTier);
+            enemyDifficultyTier = Enum.IsDefined(typeof(EnemyDifficultyTier), rawTier)
+                ? (EnemyDifficultyTier)rawTier
+                : DefaultEnemyDifficultyTier;
+        }
+        else if (PlayerPrefs.HasKey(KeyEnemyDifficulty))
+        {
+            enemyDifficultyTier = MapFloatToDifficultyTier(PlayerPrefs.GetFloat(KeyEnemyDifficulty, NormalDifficultyMultiplier));
+        }
+        else
+        {
+            enemyDifficultyTier = DefaultEnemyDifficultyTier;
+        }
+        enemyDifficulty = GetDifficultyMultiplier(enemyDifficultyTier);
+        enemyDifficultyLocked = PlayerPrefs.GetInt(KeyEnemyDifficultyLocked, 0) != 0;
+
         AudioListener.volume = masterVolume;
 
         int modeVal = PlayerPrefs.GetInt(KeyInputMode, (int)InputDeviceMode.Auto);
@@ -1168,8 +1335,7 @@ public static class GameSettings
         PlayerPrefs.SetInt(KeyInputMode, (int)deviceMode);
         controllerRumbleEnabled = true;
         PlayerPrefs.SetInt(KeyControllerRumble, 1);
-        enemyDifficulty = DefaultEnemyDifficulty;
-        PlayerPrefs.SetFloat(KeyEnemyDifficulty, enemyDifficulty);
+        // Intentionally does NOT reset or unlock EnemyDifficulty; difficulty is chosen once from the Main Menu.
         ResetAudioDefaults();
         ResetKeyboardDefaults();
         ResetControllerDefaults();

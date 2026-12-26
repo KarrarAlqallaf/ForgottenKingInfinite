@@ -150,8 +150,10 @@ public class BossCombatBrain : MonoBehaviour, IEnemyPushReceiver
         brain.waveDamage = 15f * dmgMult;
 
         float aggro = GameSettings.ComputeDifficultyAggressionMult(d);
-        brain.walkSpeed = 6.2f * Mathf.Lerp(0.90f, 1.22f, Mathf.InverseLerp(0.5f, 3.0f, d));
-        brain.dashSpeed = 19.5f * Mathf.Lerp(0.92f, 1.18f, Mathf.InverseLerp(0.5f, 3.0f, d));
+        float speedMult = GameSettings.ComputeDifficultySpeedMult(d);
+        brain.walkSpeed = 6.2f * speedMult;
+        brain.walkAccel = 36f * speedMult;
+        brain.dashSpeed = 19.5f * Mathf.Lerp(1f, speedMult, 0.70f);
         brain.baseAttackCooldown = Mathf.Clamp(0.82f / aggro, 0.42f, 1.35f);
 
         return brain;

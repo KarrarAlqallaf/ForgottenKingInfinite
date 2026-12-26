@@ -713,8 +713,8 @@ public class Enemy : MonoBehaviour, IDamageable
     }
 
     /// <summary>
-    /// Applies the finishing-difficulty parameter across HP, damage, hit-stun resistance,
-    /// attack/chase cadence, and defensive combo-break resilience.
+    /// Applies the difficulty parameter across HP, damage, movement speed, hit-stun resistance,
+    /// attack/chase cadence, and defensive combo-break resilience for all enemy AI types.
     /// </summary>
     public void ApplyDifficultyTuning(float difficulty)
     {
@@ -724,6 +724,7 @@ public class Enemy : MonoBehaviour, IDamageable
         float hpMult = GameSettings.ComputeDifficultyHealthMult(d);
         float dmgMult = GameSettings.ComputeDifficultyDamageMult(d);
         float aggro = GameSettings.ComputeDifficultyAggressionMult(d);
+        float speedMult = GameSettings.ComputeDifficultySpeedMult(d);
 
         ApplyRoundScaling(hpMult, dmgMult);
 
@@ -734,22 +735,48 @@ public class Enemy : MonoBehaviour, IDamageable
             knockbackResistance = Mathf.Clamp01(knockbackResistance + (d - 1f) * 0.08f);
         }
 
-        // Tune movement & attack cadence on whichever AI script drives this enemy
+        // Tune movement speed & attack cadence across whichever AI script drives this enemy
         var ai = GetComponent<EnemyAI>();
         if (ai != null)
         {
             ai.attack1Cooldown = Mathf.Clamp(ai.attack1Cooldown / aggro, 0.35f, 2.2f);
             ai.attack2Cooldown = Mathf.Clamp(ai.attack2Cooldown / aggro, 0.55f, 2.6f);
             ai.dashCooldown = Mathf.Clamp(ai.dashCooldown / aggro, 0.65f, 2.8f);
-            ai.walkSpeed *= Mathf.Lerp(0.88f, 1.24f, Mathf.InverseLerp(0.5f, 3.0f, d));
+            ai.walkSpeed *= speedMult;
+            ai.walkAccel *= speedMult;
+            ai.dashSpeed *= Mathf.Lerp(1f, speedMult, 0.75f);
+        }
+
+        var bat = GetComponent<BatAI>();
+        if (bat != null)
+        {
+            bat.flySpeed *= speedMult;
+            bat.flyAccel *= speedMult;
+            bat.diveSpeed *= Mathf.Lerp(1f, speedMult, 0.75f);
+            bat.swoopCooldown = Mathf.Clamp(bat.swoopCooldown / aggro, 0.45f, 2.4f);
+        }
+
+        var rat = GetComponent<RatAI>();
+        if (rat != null)
+        {
+            rat.surfaceRunSpeed *= speedMult;
+            rat.surfaceAccel *= speedMult;
+            rat.burrowSpeed *= speedMult;
+            rat.burrowCooldown = Mathf.Clamp(rat.burrowCooldown / aggro, 0.45f, 2.4f);
+            rat.postAttackRecoveryTime = Mathf.Clamp(rat.postAttackRecoveryTime / aggro, 0.30f, 1.8f);
         }
 
         var push = GetComponent<EnemyPush>();
         if (push != null)
         {
-            if (d >= 1.6f)
+            if (d >= 2.0f)
             {
                 push.maxLethalSaves = Mathf.Max(push.maxLethalSaves, 2);
+                push.hitsBeforePush = Mathf.Max(1, push.hitsBeforePush);
+            }
+            else if (d >= 1.45f)
+            {
+                push.maxLethalSaves = Mathf.Max(push.maxLethalSaves, 1);
                 push.hitsBeforePush = Mathf.Max(1, push.hitsBeforePush);
             }
             else if (d <= 0.7f)

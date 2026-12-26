@@ -148,6 +148,33 @@ public class InfiniteLoopController : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Resolves the two remaining arenas (excluding <paramref name="currentSceneName"/>)
+    /// and randomly assigns them between the Left and Right portals.
+    /// </summary>
+    public static void GetRandomizedRemainingArenas(
+        string currentSceneName,
+        out ArenaDescriptor leftArena,
+        out ArenaDescriptor rightArena)
+    {
+        GetRemainingArenas(currentSceneName, out leftArena, out rightArena);
+        if (UnityEngine.Random.value < 0.5f)
+        {
+            (leftArena, rightArena) = (rightArena, leftArena);
+        }
+    }
+
+    // Unified mysterious portal palettes so neither text nor color reveals which arena a portal leads to.
+    static readonly Color MysteryPortalOuter   = new Color(0.56f, 0.44f, 1.00f, 1f);
+    static readonly Color MysteryPortalInnerA  = new Color(0.05f, 0.03f, 0.16f, 1f);
+    static readonly Color MysteryPortalInnerB  = new Color(0.28f, 0.22f, 0.78f, 1f);
+    static readonly Color MysteryPortalAccent  = new Color(0.72f, 0.64f, 1.00f, 1f);
+
+    static readonly Color BossPortalOuter      = new Color(1.00f, 0.36f, 0.24f, 1f);
+    static readonly Color BossPortalInnerA     = new Color(0.16f, 0.02f, 0.02f, 1f);
+    static readonly Color BossPortalInnerB     = new Color(0.78f, 0.14f, 0.10f, 1f);
+    static readonly Color BossPortalAccent     = new Color(1.00f, 0.46f, 0.34f, 1f);
+
     [Header("Portal Placement")]
     [Tooltip("World position of the Left portal on the main arena floor.")]
     public Vector3 leftPortalPosition = new Vector3(-18f, 3.1f, 0.35f);
@@ -166,7 +193,6 @@ public class InfiniteLoopController : MonoBehaviour
         public GameObject root;
         public PortalVisualController visual;
         public WorldInteractable interactable;
-        public TextMesh signMesh;
         public ArenaDescriptor destination;
     }
 
@@ -344,14 +370,14 @@ public class InfiniteLoopController : MonoBehaviour
     void BuildPortals()
     {
         string currentScene = SceneManager.GetActiveScene().name;
-        GetRemainingArenas(currentScene, out ArenaDescriptor leftDest, out ArenaDescriptor rightDest);
+        GetRandomizedRemainingArenas(currentScene, out ArenaDescriptor leftDest, out ArenaDescriptor rightDest);
 
-        leftPortal = CreatePortalObject("Portal_Left", leftPortalPosition, leftDest);
-        rightPortal = CreatePortalObject("Portal_Right", rightPortalPosition, rightDest);
+        leftPortal = CreatePortalObject("Portal_Left", leftPortalPosition, leftDest, isLeft: true);
+        rightPortal = CreatePortalObject("Portal_Right", rightPortalPosition, rightDest, isLeft: false);
         SetPortalsActive(false);
     }
 
-    PortalSlot CreatePortalObject(string objName, Vector3 worldPos, ArenaDescriptor dest)
+    PortalSlot CreatePortalObject(string objName, Vector3 worldPos, ArenaDescriptor dest, bool isLeft)
     {
         var root = new GameObject(objName);
         root.transform.position = worldPos;
@@ -384,41 +410,20 @@ public class InfiniteLoopController : MonoBehaviour
         var lt = lightGO.AddComponent<Light>();
         lt.type = LightType.Point;
         lt.range = 11f;
-        lt.color = dest.outerColor;
+        lt.color = MysteryPortalOuter;
         lt.intensity = 3.0f;
 
         var visual = root.AddComponent<PortalVisualController>();
         visual.portalLight = lt;
-        visual.Configure(dest.outerColor, dest.innerColorA, dest.innerColorB, Color.white, true);
+        visual.Configure(MysteryPortalOuter, MysteryPortalInnerA, MysteryPortalInnerB, Color.white, true);
 
-        // Floating 3D destination sign above portal
-        var signGO = new GameObject("PortalSign");
-        signGO.transform.SetParent(root.transform, false);
-        signGO.transform.localPosition = new Vector3(0f, 2.85f, -0.25f);
-        var tm = signGO.AddComponent<TextMesh>();
-        tm.text = dest.displayTitle;
-        tm.characterSize = 0.14f;
-        tm.fontSize = 46;
-        tm.anchor = TextAnchor.MiddleCenter;
-        tm.alignment = TextAlignment.Center;
-        tm.color = dest.accentColor;
-        tm.fontStyle = FontStyle.Bold;
-        if (GameFonts.Heading != null)
-        {
-            tm.font = GameFonts.Heading;
-            var signRenderer = signGO.GetComponent<MeshRenderer>();
-            if (signRenderer != null && GameFonts.Heading.material != null)
-                signRenderer.sharedMaterial = GameFonts.Heading.material;
-        }
-        signGO.AddComponent<WorldSignStyle>();
-
-        // Interactable metadata
+        // Interactable metadata (no arena label shown above portals so destinations stay random/hidden)
         var interact = root.AddComponent<WorldInteractable>();
         interact.interactRadius = portalInteractRadius;
         interact.promptOffset = new Vector3(0f, 3.05f, 0f);
         interact.priority = 3;
-        interact.accentColor = dest.accentColor;
-        interact.promptLabel = $"ENTER {dest.displayTitle}";
+        interact.accentColor = MysteryPortalAccent;
+        interact.promptLabel = "ENTER PORTAL";
         interact.secondarySubtitle = "PROCEED TO NEXT ROUND";
 
         PortalSlot slot = new PortalSlot
@@ -426,12 +431,10 @@ public class InfiniteLoopController : MonoBehaviour
             root = root,
             visual = visual,
             interactable = interact,
-            signMesh = tm,
             destination = dest
         };
 
-        ArenaDescriptor capturedDest = dest;
-        interact.Interacted += _ => ChoosePortal(capturedDest);
+        interact.Interacted += _ => ChoosePortal(isLeft ? leftPortal.destination : rightPortal.destination);
         return slot;
     }
 
@@ -456,7 +459,7 @@ public class InfiniteLoopController : MonoBehaviour
         bool bossNext = spawner != null && spawner.IsBossRound(pendingNextRound);
 
         string currentScene = SceneManager.GetActiveScene().name;
-        GetRemainingArenas(currentScene, out ArenaDescriptor leftDest, out ArenaDescriptor rightDest);
+        GetRandomizedRemainingArenas(currentScene, out ArenaDescriptor leftDest, out ArenaDescriptor rightDest);
 
         ConfigurePortalForRound(ref leftPortal, leftDest, pendingNextRound, bossNext);
         ConfigurePortalForRound(ref rightPortal, rightDest, pendingNextRound, bossNext);
@@ -465,10 +468,11 @@ public class InfiniteLoopController : MonoBehaviour
         PlayPortalSound(0.96f);
         GameFeel.Shake(0.18f);
 
+        Color sparkleCol = bossNext ? BossPortalOuter : MysteryPortalOuter;
         if (leftPortal.root != null)
-            FXKit.Sparkle(leftPortal.root.transform.position + Vector3.up * 0.4f, 2.3f, leftDest.outerColor, 16f);
+            FXKit.Sparkle(leftPortal.root.transform.position + Vector3.up * 0.4f, 2.3f, sparkleCol, 16f);
         if (rightPortal.root != null)
-            FXKit.Sparkle(rightPortal.root.transform.position + Vector3.up * 0.4f, 2.3f, rightDest.outerColor, 16f);
+            FXKit.Sparkle(rightPortal.root.transform.position + Vector3.up * 0.4f, 2.3f, sparkleCol, 16f);
     }
 
     static void ConfigurePortalForRound(ref PortalSlot slot, ArenaDescriptor dest, int nextRound, bool bossNext)
@@ -477,24 +481,21 @@ public class InfiniteLoopController : MonoBehaviour
 
         if (slot.visual != null)
         {
-            slot.visual.Configure(dest.outerColor, dest.innerColorA, dest.innerColorB, Color.white, true);
-        }
-
-        if (slot.signMesh != null)
-        {
-            slot.signMesh.text = bossNext
-                ? $"{dest.displayTitle}\nROUND {nextRound} • BOSS"
-                : $"{dest.displayTitle}\nROUND {nextRound}";
-            slot.signMesh.color = bossNext ? new Color(1f, 0.46f, 0.34f, 1f) : dest.accentColor;
+            slot.visual.Configure(
+                bossNext ? BossPortalOuter : MysteryPortalOuter,
+                bossNext ? BossPortalInnerA : MysteryPortalInnerA,
+                bossNext ? BossPortalInnerB : MysteryPortalInnerB,
+                Color.white,
+                true);
         }
 
         if (slot.interactable != null)
         {
-            slot.interactable.promptLabel = $"ENTER {dest.displayTitle}";
+            slot.interactable.promptLabel = "ENTER PORTAL";
             slot.interactable.secondarySubtitle = bossNext
                 ? $"ROUND {nextRound}  •  GIANT BOSS AHEAD"
                 : $"PROCEED TO ROUND {nextRound}";
-            slot.interactable.accentColor = bossNext ? new Color(1f, 0.46f, 0.34f, 1f) : dest.accentColor;
+            slot.interactable.accentColor = bossNext ? BossPortalAccent : MysteryPortalAccent;
         }
     }
 

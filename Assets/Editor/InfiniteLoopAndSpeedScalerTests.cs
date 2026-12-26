@@ -129,6 +129,18 @@ public class InfiniteLoopAndSpeedScalerTests
         InfiniteLoopController.GetRemainingArenas("Arena 3", out var l3, out var r3);
         Assert.AreEqual("Arena 1", l3.sceneName);
         Assert.AreEqual("Arena 2", r3.sceneName);
+
+        // Randomized assignment must always cover the exact two remaining arenas without repeats
+        foreach (string current in new[] { "Arena 1", "Arena 2", "Arena 3" })
+        {
+            for (int trial = 0; trial < 10; trial++)
+            {
+                InfiniteLoopController.GetRandomizedRemainingArenas(current, out var rl, out var rr);
+                Assert.AreNotEqual(current, rl.sceneName);
+                Assert.AreNotEqual(current, rr.sceneName);
+                Assert.AreNotEqual(rl.sceneName, rr.sceneName);
+            }
+        }
     }
 
     [Test]

@@ -79,7 +79,7 @@ public class SpawnController : MonoBehaviour
     [Min(0f)] public float bossHealthPerCycle = 0.45f;
 
     [Header("Difficulty")]
-    [Tooltip("How difficult enemies are to finish (scales HP, damage, hit-stun resistance, aggression, and defensive push). Multiplies with Settings > Enemy Difficulty.")]
+    [Tooltip("How difficult enemies are (scales HP, damage, speed, hit-stun resistance, aggression, and defensive push). Multiplies with Main Menu Enemy Difficulty.")]
     [Range(0.25f, 4.0f)] public float enemyFinishDifficulty = 1.0f;
 
     public float EffectiveEnemyDifficulty => Mathf.Clamp(enemyFinishDifficulty * GameSettings.EnemyDifficulty, 0.25f, 4.0f);
