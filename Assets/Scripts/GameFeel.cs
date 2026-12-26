@@ -51,6 +51,7 @@ public static class GameFeel
         Flash(victim);
         Hitstop(critical ? 0.12f : 0.045f);
         Shake(critical ? 0.22f : 0.08f);
+        GamepadRumble.Pulse(critical ? 0.55f : 0.18f, critical ? 0.72f : 0.28f, critical ? 0.18f : 0.08f);
         if (critical && victim != null)
         {
             ImpactBurst.Play(victim.transform.position);
@@ -89,6 +90,7 @@ public static class TimeWarpFX
     public static void OnEnter(Vector3 origin)
     {
         GameFeel.Shake(0.15f);
+        GamepadRumble.Pulse(0.22f, 0.35f, 0.11f);
         ShockwaveFX.Expand(origin);
         ShockwaveFX.Hold(true);
     }
@@ -96,6 +98,7 @@ public static class TimeWarpFX
     public static void OnExit(Vector3 origin)
     {
         GameFeel.Shake(0.12f);
+        GamepadRumble.Pulse(0.16f, 0.22f, 0.08f);
         ShockwaveFX.Collapse(origin);
         ShockwaveFX.Hold(false);
     }
@@ -112,6 +115,7 @@ public static class TimeWarpFX
     public static void OnBlink(Vector3 from, Vector3 to, SpriteRenderer who)
     {
         GameFeel.Shake(0.06f);
+        GamepadRumble.Pulse(0.32f, 0.50f, 0.12f);
         FXKit.BlinkTrail(from, to,
                          who != null ? who.sprite : null,
                          who != null ? who.transform.lossyScale : Vector3.one,

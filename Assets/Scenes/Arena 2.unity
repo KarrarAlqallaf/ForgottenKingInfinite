@@ -3135,6 +3135,8 @@ GameObject:
   - component: {fileID: 1616347221}
   - component: {fileID: 1616347222}
   - component: {fileID: 1616347223}
+  - component: {fileID: 1616347224}
+  - component: {fileID: 1616347225}
   m_Layer: 0
   m_Name: GameSystems
   m_TagString: Untagged
@@ -3358,11 +3360,11 @@ MonoBehaviour:
   - {fileID: 5989832489640768464, guid: d0119a27581821247bea2e7c55cda83d, type: 3}
   - {fileID: 542060113793637096, guid: 96f26f017bf734247bbe2756102a72f6, type: 3}
   spawnOnStart: 1
-  firstRoundCount: 1
-  enemiesAddedPerRound: 2
+  firstRoundCount: 3
+  enemiesAddedPerRound: 1
   maxEnemiesPerRound: 30
   roundCountOverrides: 
-  autoAdvanceRounds: 1
+  autoAdvanceRounds: 0
   timeBetweenRounds: 3
   initialRoundDelay: 0
   maxRounds: 0
@@ -3370,6 +3372,13 @@ MonoBehaviour:
   healthScalePerRound: 0.1
   damageScalePerRound: 0.05
   healPlayerBetweenRounds: 15
+  speedScaler: {fileID: 1616347224}
+  bossRoundInterval: 7
+  bossBaseScale: 1.65
+  bossScalePerCycle: 0.08
+  bossMaxScale: 2.15
+  bossBaseHealthMultiplier: 6
+  bossHealthPerCycle: 0.45
   showRoundUI: 1
   minX: -25
   maxX: 25
@@ -3420,6 +3429,42 @@ MonoBehaviour:
   groundMask:
     serializedVersion: 2
     m_Bits: 192
+--- !u!114 &1616347224
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1616347215}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e5b84d2c7a914f36b2c08d5e1f4a7b90, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemySpeedScaler
+  baseSpeedMultiplier: 1
+  speedMultiplierPerRound: 1.06
+  enableSpeedCeiling: 1
+  maxSpeedMultiplier: 2
+  lastEvaluatedRound: 1
+  currentEffectiveMultiplier: 1
+  isAtCeiling: 0
+--- !u!114 &1616347225
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1616347215}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c49a7f31e82d405bb6193d4e7f2a8c15, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::InfiniteLoopController
+  leftPortalPosition: {x: -18, y: 3.1, z: 0.35}
+  rightPortalPosition: {x: 18, y: 3.1, z: 0.35}
+  portalScale: {x: 3.2, y: 4.4, z: 1}
+  portalInteractRadius: 3.2
+  spawner: {fileID: 1616347221}
 --- !u!134 &1617781427
 PhysicsMaterial:
   m_ObjectHideFlags: 0

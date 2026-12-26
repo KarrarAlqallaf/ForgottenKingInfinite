@@ -98,7 +98,7 @@ public class EndlessRunner : MonoBehaviour
     readonly List<(WorldInteractable target, Text label)> badges = new List<(WorldInteractable, Text)>();
     Camera cam;
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    // Story-unlock EndlessRunner disabled; InfiniteLoopController + SpawnController now drive the infinite loop directly.
     static void Bootstrap()
     {
         if (Instance != null) return;

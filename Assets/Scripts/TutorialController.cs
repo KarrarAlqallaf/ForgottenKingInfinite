@@ -499,8 +499,9 @@ public class TutorialController : MonoBehaviour
             {
                 respawnCheckTimer = 0f;
                 SpawnTutorialEnemy("soldier", hpScale: 0.45f, dmgScale: 0.20f, pos: GetAheadSpawnPos(9.5f, 3.8f), absorbWindow: 999f);
+                string targetPhrase = GameSettings.PreferControllerPrompts ? "aim at the enemy with the stick" : "hover the enemy";
                 StoryDialogueUI.Instance?.ShowWhisper("TIME WARP",
-                    $"Hold [{GameSettings.GetPromptLabel(GameAction.TimeWarp)}] to slow time, hover the enemy, then press [{GameSettings.GetPromptLabel(GameAction.Attack)}] to blink-strike!",
+                    $"Hold [{GameSettings.GetPromptLabel(GameAction.TimeWarp)}] to slow time, {targetPhrase}, then press [{GameSettings.GetPromptLabel(GameAction.Attack)}] to blink-strike!",
                     4.0f, ColTextCyan);
             }
         }
@@ -798,12 +799,17 @@ public class TutorialController : MonoBehaviour
                 break;
 
             case Lesson.TimeWarp:
+                bool ctrl = GameSettings.PreferControllerPrompts;
                 titleText.text = "TIME WARP TELEPORTATION";
-                instructionText.text = $"Hold [{kWarp}] to slow time & open your blue range ring. Hover an enemy and press [{kAttack}] to blink behind them!";
+                instructionText.text = ctrl
+                    ? $"Hold [{kWarp}] to slow time & open your blue range ring. Aim at an enemy with the stick and press [{kAttack}] to blink behind them!"
+                    : $"Hold [{kWarp}] to slow time & open your blue range ring. Hover an enemy and press [{kAttack}] to blink behind them!";
                 tipText.text = "TIP: Blink strikes deal 3x critical damage and kills refill Time Warp charge. Never blink into a red attack pulse!";
                 SetGoals(
                     (didEnterSlow, $"Hold [{kWarp}] to slow time"),
-                    (didTeleportStrike, $"Hover the enemy & press [{kAttack}] to teleport-strike"),
+                    (didTeleportStrike, ctrl
+                        ? $"Aim at the enemy & press [{kAttack}] to teleport-strike"
+                        : $"Hover the enemy & press [{kAttack}] to teleport-strike"),
                     (false, null));
                 break;
 

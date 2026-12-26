@@ -43,7 +43,7 @@ public class MusicManager : MonoBehaviour
         ("SunkenCrypt",      "Sunken"),
         ("Arena 1",          "Forest"),
         ("Arena 2",          "Sunken"),
-        ("Arena 3",          "Sunken"),
+        ("Arena 3",          "CaveHub"),
     };
 
     AudioSource a, b;          // two sources so one can fade out while the other fades in

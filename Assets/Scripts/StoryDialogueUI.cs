@@ -69,11 +69,12 @@ public class StoryDialogueUI : MonoBehaviour
     bool documentOpen;
     float modalInputLockUntil;
 
-    // Story Journal modal (J key)
+    // Story Journal modal (J key / Controller Select)
     GameObject journalModalRoot;
     Text journalKeysText;
     Text journalCluesText;
     Text journalLettersText;
+    Text journalFooterHint;
     bool journalOpen;
 
     // Top-right / bottom-right journal hint + fade overlay
@@ -101,7 +102,7 @@ public class StoryDialogueUI : MonoBehaviour
         bootstrapHooked = false;
     }
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    // Story mode disabled for the infinite arena loop; StoryDialogueUI no longer auto-bootstraps.
     static void AutoBootstrap()
     {
         if (!bootstrapHooked)
@@ -222,8 +223,7 @@ public class StoryDialogueUI : MonoBehaviour
         docBodyText.text = body;
         docAccentLine.color = accent;
 
-        string closeKey = GameSettings.GetPromptLabel(GameAction.Absorb);
-        docFooterHint.text = $"PRESS [{closeKey}] / [SPACE] / [ESC] OR CLICK TO CONTINUE";
+        RefreshDocumentFooterHint();
 
         docModalRoot.SetActive(true);
         docAnim = 0f;             // rises into place in TickDocumentAnim
@@ -295,6 +295,7 @@ public class StoryDialogueUI : MonoBehaviour
         {
             modalInputLockUntil = Time.unscaledTime + 0.18f;
             RefreshJournalContents();
+            RefreshJournalFooterHint();
             if (journalModalRoot != null) journalModalRoot.SetActive(true);
             if (TimeController.Instance != null) TimeController.Instance.SetPaused(true);
             PlayCue(true);
@@ -361,16 +362,17 @@ public class StoryDialogueUI : MonoBehaviour
                 journalHintRoot.gameObject.SetActive(showHint);
             if (showHint && journalHintText != null)
             {
+                string jKey = GameSettings.GetJournalPromptLabel();
                 string scName = SceneManager.GetActiveScene().name;
                 if (string.Equals(scName, "KingdomTown", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(scName, "ForbiddenLibrary", StringComparison.OrdinalIgnoreCase))
                 {
-                    journalHintText.text = $"[J] JOURNAL  •  PAGES {GameSaveData.StoryLibPagesCount}/4";
+                    journalHintText.text = $"[{jKey}] JOURNAL  •  PAGES {GameSaveData.StoryLibPagesCount}/4";
                 }
                 else
                 {
                     int keys = GameSaveData.StoryKeyCount;
-                    journalHintText.text = $"[J] JOURNAL  •  KEYS {keys}/3";
+                    journalHintText.text = $"[{jKey}] JOURNAL  •  KEYS {keys}/3";
                 }
             }
         }
@@ -388,6 +390,7 @@ public class StoryDialogueUI : MonoBehaviour
         if (documentOpen)
         {
             HidePrompt();
+            RefreshDocumentFooterHint();
             if (Time.unscaledTime >= modalInputLockUntil)
             {
                 var kb = Keyboard.current;
@@ -404,6 +407,7 @@ public class StoryDialogueUI : MonoBehaviour
         if (journalOpen)
         {
             HidePrompt();
+            RefreshJournalFooterHint();
             if (Time.unscaledTime >= modalInputLockUntil)
             {
                 var kb = Keyboard.current;
@@ -530,7 +534,8 @@ public class StoryDialogueUI : MonoBehaviour
 
         promptBorder.color = currentNearest.accentColor;
         string keyLabel = GameSettings.GetPromptLabel(GameAction.Absorb);
-        promptKeyText.text = keyLabel;
+        string shortKey = GameSettings.GetPromptShortLabel(GameAction.Absorb);
+        promptKeyText.text = shortKey;
         promptMainText.text = $"PRESS {keyLabel} \u2014 {currentNearest.promptLabel}";
         promptSubText.text = currentNearest.secondarySubtitle;
         promptSubText.gameObject.SetActive(!string.IsNullOrEmpty(currentNearest.secondarySubtitle));
@@ -904,9 +909,41 @@ public class StoryDialogueUI : MonoBehaviour
         CreateText("LettersHdr", cardRT, new Vector2(0f, -68f), new Vector2(760f, 24f), 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.22f, 0.08f)).text = "SCHOLAR'S LETTERS";
         journalLettersText = CreateText("LettersBody", cardRT, new Vector2(0f, -158f), new Vector2(760f, 150f), 15, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.18f, 0.12f, 0.07f), shadow: false);
 
-        CreateText("JFooter", cardRT, new Vector2(0f, -256f), new Vector2(760f, 26f), 14, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.35f, 0.22f, 0.12f)).text = "PRESS [J] / [ESC] OR CLICK TO CLOSE";
+        journalFooterHint = CreateText("JFooter", cardRT, new Vector2(0f, -256f), new Vector2(760f, 26f), 14, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.35f, 0.22f, 0.12f));
+        RefreshJournalFooterHint();
 
         journalModalRoot.SetActive(false);
+    }
+
+    void RefreshDocumentFooterHint()
+    {
+        if (docFooterHint == null) return;
+        string closeKey = GameSettings.GetPromptLabel(GameAction.Absorb);
+        if (GameSettings.PreferControllerPrompts)
+        {
+            string confirm = GameSettings.GetConfirmPromptLabel();
+            string cancel = GameSettings.GetCancelPromptLabel();
+            docFooterHint.text = $"PRESS [{closeKey}] / [{confirm}] / [{cancel}] TO CONTINUE";
+        }
+        else
+        {
+            docFooterHint.text = $"PRESS [{closeKey}] / [SPACE] / [ESC] OR CLICK TO CONTINUE";
+        }
+    }
+
+    void RefreshJournalFooterHint()
+    {
+        if (journalFooterHint == null) return;
+        if (GameSettings.PreferControllerPrompts)
+        {
+            string jKey = GameSettings.GetJournalPromptLabel();
+            string cancel = GameSettings.GetCancelPromptLabel();
+            journalFooterHint.text = $"PRESS [{jKey}] / [{cancel}] TO CLOSE";
+        }
+        else
+        {
+            journalFooterHint.text = "PRESS [J] / [ESC] OR CLICK TO CLOSE";
+        }
     }
 
     void BuildFadeOverlay(Transform parent)

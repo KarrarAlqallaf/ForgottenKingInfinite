@@ -146,15 +146,11 @@ public class GameMenuUI : MonoBehaviour
             return;
         }
 
-        // Attach automatically in story scenes, Arenas, or any scene with a Player/SpawnController.
+        // Attach automatically in the loop Arenas or any scene with a Player/SpawnController.
         var activeScene = SceneManager.GetActiveScene();
         bool isArena = activeScene.IsValid() &&
-                       (string.Equals(activeScene.name, "Arena", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(activeScene.name, "KingdomTown", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(activeScene.name, "ForbiddenLibrary", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(activeScene.name, "CaveHub", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(activeScene.name, "DeadForest", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(activeScene.name, "SunkenCrypt", StringComparison.OrdinalIgnoreCase));
+                       (InfiniteLoopController.IsLoopArena(activeScene.name) ||
+                        string.Equals(activeScene.name, "Arena", StringComparison.OrdinalIgnoreCase));
         bool hasSpawner = UnityEngine.Object.FindAnyObjectByType<SpawnController>() != null;
         bool hasPlayer = UnityEngine.Object.FindAnyObjectByType<PlayerController>() != null;
         if (!isArena && !hasSpawner && !hasPlayer) return;
@@ -322,6 +318,8 @@ public class GameMenuUI : MonoBehaviour
     Text tabControllerLabel;
     Button deviceModeCycleBtn;
     Text deviceModeCycleText;
+    Button rumbleToggleBtn;
+    Text rumbleToggleText;
     Text controllerStatusText;
     Text rebindStatusText;
     Button settingsResetBtn;
@@ -339,6 +337,8 @@ public class GameMenuUI : MonoBehaviour
     // State machine
     public MenuView CurrentView { get; private set; } = MenuView.None;
     MenuView settingsReturnView = MenuView.MainMenu;
+    bool pendingFocusRetry;
+    bool pausedByControllerDisconnect;
     bool deferredLaunchPending;
     LaunchMode activeLaunchMode = LaunchMode.MainMenu;
     float deathRevealTimer = -1f;
@@ -431,13 +431,39 @@ public class GameMenuUI : MonoBehaviour
     void OnEnable()
     {
         GameSettings.OnSettingsChanged += HandleSettingsChanged;
+        InputSystem.onDeviceChange += HandleInputDeviceChange;
         SubscribeGameplayEvents();
     }
 
     void OnDisable()
     {
         GameSettings.OnSettingsChanged -= HandleSettingsChanged;
+        InputSystem.onDeviceChange -= HandleInputDeviceChange;
         UnsubscribeGameplayEvents();
+    }
+
+    void HandleInputDeviceChange(InputDevice device, InputDeviceChange change)
+    {
+        if (!(device is Gamepad)) return;
+
+        if (change == InputDeviceChange.Disconnected || change == InputDeviceChange.Removed)
+        {
+            GamepadRumble.Stop();
+            if (CurrentView == MenuView.None &&
+                GameSettings.PreferControllerPrompts &&
+                !StoryDialogueUI.IsModalOpen &&
+                (playerCombat == null || !playerCombat.IsDead))
+            {
+                pausedByControllerDisconnect = true;
+                OpenView(MenuView.Pause);
+            }
+        }
+        else if (change == InputDeviceChange.Added || change == InputDeviceChange.Reconnected)
+        {
+            pausedByControllerDisconnect = false;
+            if (CurrentView == MenuView.Settings) RefreshSettingsPanel();
+            else if (CurrentView == MenuView.Pause) RefreshPauseMenu();
+        }
     }
 
     void OnDestroy()
@@ -507,7 +533,7 @@ public class GameMenuUI : MonoBehaviour
         OpenView(MenuView.None, instant: true);
         if (spawner != null && spawner.spawnOnStart && spawner.State == RoundState.Idle)
         {
-            spawner.StartRounds();
+            spawner.StartFromRound(GameSaveData.SavedRound, GameSaveData.SavedTotalKills);
         }
         gameplayUnblockTime = Time.unscaledTime + 0.16f;
     }
@@ -515,7 +541,7 @@ public class GameMenuUI : MonoBehaviour
     void StartRetryRun()
     {
         CacheSceneReferences();
-        GameSaveData.RestoreElements(playerAbsorber);
+        if (playerAbsorber != null) playerAbsorber.ClearState();
         if (playerCombat != null)
         {
             playerCombat.SetHealth(playerCombat.maxHealth);
@@ -530,17 +556,14 @@ public class GameMenuUI : MonoBehaviour
 
     void StartRunFromFreshScene(bool continueSaved, bool instantTransition = true)
     {
-        // A new game starts the story over, so the arenas are locked again and no
-        // endless badge or portal should survive into it.
         if (!continueSaved) EndlessMode.ResetAll();
 
         CacheSceneReferences();
         string curScene = SceneManager.GetActiveScene().name;
-        bool isStoryScene = string.Equals(curScene, "KingdomTown", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "ForbiddenLibrary", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "CaveHub", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "DeadForest", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "SunkenCrypt", StringComparison.OrdinalIgnoreCase);
+        if (InfiniteLoopController.IsLoopArena(curScene))
+        {
+            GameSaveData.SavedSceneName = curScene;
+        }
 
         if (continueSaved && GameSaveData.HasSave)
         {
@@ -560,7 +583,10 @@ public class GameMenuUI : MonoBehaviour
         {
             float fullHp = playerCombat != null ? playerCombat.maxHealth : 100f;
             GameSaveData.MarkStartedNewRun(fullHp);
-            if (isStoryScene) GameSaveData.SavedSceneName = curScene;
+            if (InfiniteLoopController.IsLoopArena(curScene))
+            {
+                GameSaveData.SavedSceneName = curScene;
+            }
             if (playerAbsorber != null) playerAbsorber.ClearState();
             if (playerCombat != null) playerCombat.SetHealth(fullHp);
             OpenView(MenuView.None, instant: instantTransition);
@@ -702,6 +728,77 @@ public class GameMenuUI : MonoBehaviour
 
         // 5. Smooth alpha & blur transitions
         TickVisualTransitions(udt);
+
+        // 6. Keep controller focus alive across fade-ins and stray mouse clicks, and sync cursor visibility
+        TickControllerMenuFocus();
+        SyncCursorVisibility();
+    }
+
+    CanvasGroup ActiveGroupFor(MenuView view)
+    {
+        switch (view)
+        {
+            case MenuView.MainMenu: return mainMenuGroup;
+            case MenuView.Pause:    return pauseGroup;
+            case MenuView.Settings: return settingsGroup;
+            case MenuView.GameOver:
+            case MenuView.Victory:  return endScreenGroup;
+            default:                return null;
+        }
+    }
+
+    void TickControllerMenuFocus()
+    {
+        if (CurrentView == MenuView.None || CurrentView == MenuView.IntroVideo || rebindActive) return;
+
+        var activeGroup = ActiveGroupFor(CurrentView);
+        if (activeGroup == null || !activeGroup.gameObject.activeInHierarchy || !activeGroup.interactable) return;
+
+        var es = EventSystem.current;
+        if (es == null) return;
+
+        if (pendingFocusRetry)
+        {
+            FocusDefaultButtonFor(CurrentView);
+            return;
+        }
+
+        var current = es.currentSelectedGameObject;
+        bool valid = current != null && current.activeInHierarchy && current.transform.IsChildOf(activeGroup.transform);
+        if (valid)
+        {
+            var sel = current.GetComponent<Selectable>();
+            if (sel == null || !sel.IsInteractable()) valid = false;
+        }
+
+        if (!valid)
+        {
+            var gp = Gamepad.current;
+            bool gpNav = gp != null && (
+                gp.leftStick.ReadValue().sqrMagnitude > 0.16f ||
+                gp.dpad.ReadValue().sqrMagnitude > 0.1f ||
+                gp.buttonSouth.wasPressedThisFrame);
+            var kb = Keyboard.current;
+            bool kbNav = kb != null && (
+                kb.upArrowKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame ||
+                kb.leftArrowKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame ||
+                kb.wKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame);
+
+            if (gpNav || kbNav)
+            {
+                FocusDefaultButtonFor(CurrentView);
+            }
+        }
+    }
+
+    void SyncCursorVisibility()
+    {
+        bool hideForController = GameSettings.PreferControllerPrompts && Gamepad.current != null;
+        if (CurrentView != MenuView.None)
+        {
+            if (Cursor.visible == hideForController)
+                Cursor.visible = !hideForController;
+        }
     }
 
     void HandleMenuHotkeys()
@@ -732,7 +829,21 @@ public class GameMenuUI : MonoBehaviour
                 break;
 
             case MenuView.Settings:
-                if (cancelPressed)
+                if (gp != null && gp.leftShoulder.wasPressedThisFrame && showingControllerTab)
+                {
+                    PlayClickSound();
+                    CancelRebind(silent: true);
+                    showingControllerTab = false;
+                    RefreshSettingsPanel();
+                }
+                else if (gp != null && gp.rightShoulder.wasPressedThisFrame && !showingControllerTab)
+                {
+                    PlayClickSound();
+                    CancelRebind(silent: true);
+                    showingControllerTab = true;
+                    RefreshSettingsPanel();
+                }
+                else if (cancelPressed)
                 {
                     PlayBackSound();
                     CloseSettings();
@@ -800,9 +911,15 @@ public class GameMenuUI : MonoBehaviour
 
         if (view != MenuView.None)
         {
-            Cursor.visible = true;
+            GamepadRumble.Stop();
+            bool hideForController = GameSettings.PreferControllerPrompts && Gamepad.current != null;
+            Cursor.visible = !hideForController;
             Cursor.lockState = CursorLockMode.None;
             Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        }
+        else
+        {
+            pausedByControllerDisconnect = false;
         }
 
         bool showPortal = ShouldShowPortalBackground;
@@ -835,6 +952,7 @@ public class GameMenuUI : MonoBehaviour
             if (blurVolume != null) blurVolume.weight = (view != MenuView.None && view != MenuView.IntroVideo && !showPortal) ? 0.85f : 0f;
         }
 
+        pendingFocusRetry = (view != MenuView.None && view != MenuView.IntroVideo);
         FocusDefaultButtonFor(view);
     }
 
@@ -863,6 +981,13 @@ public class GameMenuUI : MonoBehaviour
         var es = EventSystem.current;
         if (es == null) return;
 
+        var activeGroup = ActiveGroupFor(view);
+        if (activeGroup != null && (!activeGroup.gameObject.activeInHierarchy || !activeGroup.interactable))
+        {
+            pendingFocusRetry = true;
+            return;
+        }
+
         GameObject target = null;
         switch (view)
         {
@@ -875,7 +1000,9 @@ public class GameMenuUI : MonoBehaviour
                 target = pauseResumeBtn != null ? pauseResumeBtn.gameObject : null;
                 break;
             case MenuView.Settings:
-                target = settingsBackBtn != null ? settingsBackBtn.gameObject : null;
+                target = masterSlider != null
+                    ? masterSlider.gameObject
+                    : (settingsBackBtn != null ? settingsBackBtn.gameObject : null);
                 break;
             case MenuView.GameOver:
             case MenuView.Victory:
@@ -883,7 +1010,17 @@ public class GameMenuUI : MonoBehaviour
                 break;
         }
 
-        es.SetSelectedGameObject(target);
+        if (target != null && target.activeInHierarchy)
+        {
+            es.SetSelectedGameObject(null);
+            es.SetSelectedGameObject(target);
+            pendingFocusRetry = false;
+        }
+        else if (view == MenuView.None || view == MenuView.IntroVideo)
+        {
+            es.SetSelectedGameObject(null);
+            pendingFocusRetry = false;
+        }
     }
 
     // ==================== BUTTON ACTIONS ====================
@@ -891,24 +1028,47 @@ public class GameMenuUI : MonoBehaviour
     void OnClickStartFirstTime()
     {
         PlayClickSound();
-        if (TryStartIntroVideo(continueSaved: false))
-            return;
-        StartRunFromFreshScene(continueSaved: false);
+        LaunchFreshInfiniteRun();
     }
 
     void OnClickContinueGame()
     {
         PlayClickSound();
-        if (TryStartIntroVideo(continueSaved: true))
+        string savedArena = GameSaveData.SavedSceneName;
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (GameSaveData.HasSave &&
+            InfiniteLoopController.IsLoopArena(savedArena) &&
+            !string.Equals(savedArena, activeScene, StringComparison.OrdinalIgnoreCase) &&
+            Application.CanStreamedLevelBeLoaded(savedArena))
+        {
+            LoadArenaSceneWithMode(savedArena, LaunchMode.ContinueGame);
             return;
+        }
         StartRunFromFreshScene(continueSaved: true);
     }
 
     void OnClickStartNewGame()
     {
         PlayClickSound();
-        if (TryStartIntroVideo(continueSaved: false))
+        LaunchFreshInfiniteRun();
+    }
+
+    void LaunchFreshInfiniteRun()
+    {
+        EndlessMode.ResetAll();
+        float fullHp = playerCombat != null ? playerCombat.maxHealth : 100f;
+        GameSaveData.MarkStartedNewRun(fullHp);
+        const string startArena = "Arena 1";
+        string activeScene = SceneManager.GetActiveScene().name;
+
+        if (!string.Equals(activeScene, startArena, StringComparison.OrdinalIgnoreCase) &&
+            Application.CanStreamedLevelBeLoaded(startArena))
+        {
+            GameSaveData.SavedSceneName = startArena;
+            LoadArenaSceneWithMode(startArena, LaunchMode.NewGame);
             return;
+        }
+
         StartRunFromFreshScene(continueSaved: false);
     }
 
@@ -955,17 +1115,22 @@ public class GameMenuUI : MonoBehaviour
             ReloadArenaWithMode(LaunchMode.Tutorial);
             return;
         }
+        EndlessMode.ResetAll();
+        float fullHp = playerCombat != null ? playerCombat.maxHealth : 100f;
+        GameSaveData.MarkStartedNewRun(fullHp);
+        const string startArena = "Arena 1";
         string curScene = SceneManager.GetActiveScene().name;
-        bool isStoryArena = string.Equals(curScene, "DeadForest", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "SunkenCrypt", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "KingdomTown", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(curScene, "ForbiddenLibrary", StringComparison.OrdinalIgnoreCase);
-        if (!isStoryArena)
+        if (!string.Equals(curScene, startArena, StringComparison.OrdinalIgnoreCase) &&
+            Application.CanStreamedLevelBeLoaded(startArena))
         {
-            float fullHp = playerCombat != null ? playerCombat.maxHealth : 100f;
-            GameSaveData.MarkStartedNewRun(fullHp);
+            GameSaveData.SavedSceneName = startArena;
+            LoadArenaSceneWithMode(startArena, LaunchMode.Retry);
         }
-        ReloadArenaWithMode(LaunchMode.Retry);
+        else
+        {
+            GameSaveData.SavedSceneName = curScene;
+            ReloadArenaWithMode(LaunchMode.Retry);
+        }
     }
 
     void OnClickReturnToMainMenu()
@@ -1008,6 +1173,18 @@ public class GameMenuUI : MonoBehaviour
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
+    void LoadArenaSceneWithMode(string sceneName, LaunchMode mode)
+    {
+        pendingLaunchMode = mode;
+        if (TimeController.Instance != null)
+            TimeController.Instance.ResetForSceneTransition();
+        else
+            Time.timeScale = 1f;
+
+        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        SceneManager.LoadScene(sceneName);
+    }
+
     // ==================== GAMEPLAY EVENTS & AUTO-SAVE ====================
 
     void HandleRoundStarted(int round)
@@ -1022,6 +1199,9 @@ public class GameMenuUI : MonoBehaviour
         int kills = spawner != null ? spawner.TotalKills : 0;
         float hp = playerCombat != null ? playerCombat.health : 100f;
         GameSaveData.SaveProgress(nextRound, kills, hp, playerAbsorber);
+        string curScene = SceneManager.GetActiveScene().name;
+        if (InfiniteLoopController.IsLoopArena(curScene))
+            GameSaveData.SavedSceneName = curScene;
     }
 
     void HandleEnemyCountChanged(int remaining, int total)
@@ -1068,6 +1248,9 @@ public class GameMenuUI : MonoBehaviour
             : Mathf.Max(1, spawner.CurrentRound);
         float hp = playerCombat != null ? playerCombat.health : 100f;
         GameSaveData.SaveProgress(roundToSave, spawner.TotalKills, hp, playerAbsorber);
+        string curScene = SceneManager.GetActiveScene().name;
+        if (InfiniteLoopController.IsLoopArena(curScene))
+            GameSaveData.SavedSceneName = curScene;
     }
 
     void TryAutoSaveOnDeath()
@@ -1143,8 +1326,10 @@ public class GameMenuUI : MonoBehaviour
 
         if (mainFooterHintText != null)
         {
+            string confirm = GameSettings.GetConfirmPromptLabel();
+            string cancel = GameSettings.GetCancelPromptLabel();
             mainFooterHintText.text = GameSettings.PreferControllerPrompts
-                ? "D-Pad / Stick: Navigate   •   A / Cross: Select   •   B / Circle: Back"
+                ? $"D-Pad / Stick: Navigate   •   {confirm}: Select   •   {cancel}: Back"
                 : "Mouse / Arrows: Navigate   •   Enter: Select   •   ESC: Back";
         }
     }
@@ -1153,6 +1338,11 @@ public class GameMenuUI : MonoBehaviour
     {
         if (pauseStatsText != null)
         {
+            if (pausedByControllerDisconnect)
+            {
+                pauseStatsText.text = "CONTROLLER DISCONNECTED — RECONNECT OR USE KEYBOARD";
+                return;
+            }
             if (TutorialMode.Active)
             {
                 pauseStatsText.text = "TUTORIAL MODE";
@@ -1194,6 +1384,11 @@ public class GameMenuUI : MonoBehaviour
                 _                             => "PROMPTS: AUTO"
             };
             deviceModeCycleText.text = modeLabel;
+        }
+
+        if (rumbleToggleText != null)
+        {
+            rumbleToggleText.text = GameSettings.ControllerRumbleEnabled ? "VIBRATION: ON" : "VIBRATION: OFF";
         }
 
         RefreshControllerStatusLabel();
@@ -1277,8 +1472,11 @@ public class GameMenuUI : MonoBehaviour
         {
             rebindStatusText.color = ColTextCyan;
             string actName = GameSettings.GetActionLabel(action);
+            string cancelHint = (rebindForController && action != GameAction.Pause)
+                ? $"{GameSettings.GetGamepadDisplayName(GamepadControlBinding.Start)} / ESC to cancel"
+                : "ESC to cancel";
             rebindStatusText.text = rebindForController
-                ? $"Listening for [{actName}] — Press any Controller button (or ← / → to cycle)  •  ESC to cancel"
+                ? $"Listening for [{actName}] — Press any Controller button (or ← / → to cycle)  •  {cancelHint}"
                 : $"Listening for [{actName}] — Press any Key or Mouse button  •  ESC to cancel";
         }
     }
@@ -1334,7 +1532,8 @@ public class GameMenuUI : MonoBehaviour
                 }
             }
 
-            if (GameSettings.TryCaptureGamepad(out var gpCaptured, out bool gpCancelled))
+            bool allowStartCancel = rebindAction != GameAction.Pause;
+            if (GameSettings.TryCaptureGamepad(out var gpCaptured, out bool gpCancelled, allowStartCancel))
             {
                 if (gpCancelled)
                 {
@@ -1381,14 +1580,15 @@ public class GameMenuUI : MonoBehaviour
         var existing = UnityEngine.Object.FindAnyObjectByType<EventSystem>();
         if (existing != null)
         {
-            if (existing.GetComponent<InputSystemUIInputModule>() == null)
+            var existingMod = existing.GetComponent<InputSystemUIInputModule>();
+            if (existingMod == null)
             {
                 // Replace legacy module if any so New Input System drives UI cleanly.
                 var legacy = existing.GetComponent<StandaloneInputModule>();
                 if (legacy != null) Destroy(legacy);
-                var mod = existing.gameObject.AddComponent<InputSystemUIInputModule>();
-                if (mod.actionsAsset == null) mod.AssignDefaultActions();
+                existingMod = existing.gameObject.AddComponent<InputSystemUIInputModule>();
             }
+            if (existingMod.actionsAsset == null) existingMod.AssignDefaultActions();
             return;
         }
 
@@ -2324,7 +2524,8 @@ void InitPortalVideoPlayers()
 
         if (introSkipLabel != null)
         {
-            string expected = GameSettings.PreferControllerPrompts ? "SKIP  [A / START]" : "SKIP  [SPACE]";
+            string gpSkip = $"SKIP  [{GameSettings.GetConfirmPromptLabel()} / {GameSettings.GetGamepadDisplayName(GamepadControlBinding.Start)}]";
+            string expected = GameSettings.PreferControllerPrompts ? gpSkip : "SKIP  [SPACE]";
             if (introSkipLabel.text != expected) introSkipLabel.text = expected;
         }
 
@@ -2673,6 +2874,14 @@ void InitPortalVideoPlayers()
         footHLG.childForceExpandWidth = false;
         footHLG.childForceExpandHeight = false;
 
+        rumbleToggleBtn = CreateCompactButton("RumbleToggleBtn", footerGO.transform, "VIBRATION: ON", 230f, 54f, out rumbleToggleText, () =>
+        {
+            PlayClickSound();
+            GameSettings.ControllerRumbleEnabled = !GameSettings.ControllerRumbleEnabled;
+            if (GameSettings.ControllerRumbleEnabled) GamepadRumble.Pulse(0.35f, 0.45f, 0.12f);
+            RefreshSettingsPanel();
+        });
+
         settingsResetBtn = CreateMenuButton("ResetDefaultsBtn", footerGO.transform, "RESET DEFAULTS", 290f, 54f, ButtonStyle.Subtle, () =>
         {
             PlayClickSound();
@@ -2838,6 +3047,9 @@ void InitPortalVideoPlayers()
 
         percentText = CreateText("Percent", rowGO.transform as RectTransform, "100%", 20, bodyFont, TextAnchor.MiddleRight, ColTextGold, FontStyle.Bold);
         percentText.rectTransform.sizeDelta = new Vector2(72f, 36f);
+
+        var sliderFx = sliderGO.AddComponent<MenuSliderFX>();
+        sliderFx.Init(this, lbl, bgImg, handleRT);
     }
 
     void CreateBindingRow(RectTransform parent, GameAction action)
@@ -3401,6 +3613,59 @@ void InitPortalVideoPlayers()
 
             float s = Mathf.Lerp(1f, hoverScale, blend);
             transform.localScale = new Vector3(s, s, 1f);
+        }
+    }
+
+    /// <summary>Highlights a Settings slider row when focused via controller or keyboard navigation.</summary>
+    class MenuSliderFX : MonoBehaviour, ISelectHandler, IDeselectHandler
+    {
+        GameMenuUI owner;
+        Text label;
+        Image trackBg;
+        RectTransform handleRT;
+        bool selected;
+        float blend;
+
+        static readonly Color TrackIdle = new Color(0.16f, 0.17f, 0.24f, 0.95f);
+        static readonly Color TrackFocus = new Color(0.28f, 0.26f, 0.36f, 1f);
+
+        public void Init(GameMenuUI menuOwner, Text labelTxt, Image bgImg, RectTransform handle)
+        {
+            owner = menuOwner;
+            label = labelTxt;
+            trackBg = bgImg;
+            handleRT = handle;
+        }
+
+        void OnDisable()
+        {
+            selected = false;
+            blend = 0f;
+            if (handleRT != null) handleRT.localScale = Vector3.one;
+        }
+
+        public void OnSelect(BaseEventData eventData)
+        {
+            selected = true;
+            if (owner != null) owner.PlayHoverSound();
+        }
+
+        public void OnDeselect(BaseEventData eventData)
+        {
+            selected = false;
+        }
+
+        void Update()
+        {
+            float target = selected ? 1f : 0f;
+            blend = Mathf.MoveTowards(blend, target, Time.unscaledDeltaTime * 12f);
+            if (label != null) label.color = Color.Lerp(ColTextPrimary, ColTextGold, blend);
+            if (trackBg != null) trackBg.color = Color.Lerp(TrackIdle, TrackFocus, blend);
+            if (handleRT != null)
+            {
+                float s = Mathf.Lerp(1f, 1.25f, blend);
+                handleRT.localScale = new Vector3(s, s, 1f);
+            }
         }
     }
 }

@@ -357,8 +357,9 @@ public class PlayerController : MonoBehaviour
         // Controller (respects custom bindings in GameSettings)
         if (Gamepad.current != null)
         {
+            var gp = Gamepad.current;
             float gx = GameSettings.ReadGamepadHorizontal();
-            if (Mathf.Abs(gx) > 0.2f)
+            if (Mathf.Abs(gx) > 0.05f)
             {
                 inputX += gx;
                 lastMoveDir = gx > 0f ? 1 : -1;
@@ -367,6 +368,14 @@ public class PlayerController : MonoBehaviour
             jumpHeld    |= GameSettings.IsGamepadActionPressed(GameAction.Jump);
             dashPressed |= GameSettings.WasGamepadActionPressedThisFrame(GameAction.Dash);
             crouchHeld  |= GameSettings.IsGamepadActionPressed(GameAction.Crouch);
+
+            // Allow steep downward stick tilt or D-Pad Down as a natural secondary crouch / platform drop-through.
+            Vector2 stick = gp.leftStick.ReadValue();
+            bool stickDown = stick.y < -0.65f && Mathf.Abs(stick.y) > Mathf.Abs(stick.x) * 1.4f;
+            if (stickDown || gp.dpad.down.isPressed)
+            {
+                crouchHeld = true;
+            }
         }
 
         if (Mathf.Abs(debugMoveX) > 0.01f)

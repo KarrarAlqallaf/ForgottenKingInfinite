@@ -8,8 +8,8 @@ using UnityEngine;
 /// </summary>
 public static class TutorialMode
 {
-    public const string TutorialSceneName = "DeadForest";
-    public const string MainMenuSceneName = "KingdomTown";
+    public const string TutorialSceneName = "Arena 1";
+    public const string MainMenuSceneName = "Arena 1";
 
     /// <summary>True while the active session is running Tutorial Mode.</summary>
     public static bool Active { get; set; }

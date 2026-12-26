@@ -243,14 +243,33 @@ public class RoundUI : MonoBehaviour
 
     void HandleRoundStarted(int round)
     {
-        ShowBanner($"ROUND {round}", $"{spawner.TotalEnemiesInRound} ENEMIES", bannerTitleColor, roundStartBannerDuration, false);
+        if (spawner != null && spawner.IsBossRound(round))
+        {
+            ShowBanner(
+                $"ROUND {round} — GIANT BOSS",
+                $"{spawner.TotalEnemiesInRound} ENEMIES  •  DEFEAT THE GIANT",
+                new Color(1f, 0.44f, 0.30f, 1f),
+                roundStartBannerDuration + 0.8f,
+                false);
+        }
+        else
+        {
+            ShowBanner($"ROUND {round}", $"{spawner.TotalEnemiesInRound} ENEMIES", bannerTitleColor, roundStartBannerDuration, false);
+        }
         RefreshCorner();
     }
 
     void HandleRoundCleared(int round)
     {
         if (spawner.maxRounds > 0 && round >= spawner.maxRounds) return;
-        ShowBanner($"ROUND {round} CLEARED", "PREPARE FOR THE NEXT WAVE", bannerClearedColor, 0f, true);
+        if (!spawner.autoAdvanceRounds)
+        {
+            ShowBanner($"ROUND {round} CLEARED", $"CHOOSE A PORTAL TO ENTER ROUND {round + 1}", bannerClearedColor, 3.2f, false);
+        }
+        else
+        {
+            ShowBanner($"ROUND {round} CLEARED", "PREPARE FOR THE NEXT WAVE", bannerClearedColor, 0f, true);
+        }
         RefreshCorner();
     }
 
@@ -310,6 +329,18 @@ public class RoundUI : MonoBehaviour
             case RoundState.GameOver:
                 cornerEnemiesText.text = "DEFEATED";
                 cornerEnemiesText.color = bannerDefeatColor;
+                break;
+            case RoundState.Idle:
+                if (spawner.CurrentRound > 0 && !spawner.autoAdvanceRounds)
+                {
+                    cornerEnemiesText.text = "CHOOSE A PORTAL";
+                    cornerEnemiesText.color = bannerClearedColor;
+                }
+                else
+                {
+                    cornerEnemiesText.text = $"ENEMIES: {spawner.EnemiesRemaining}";
+                    cornerEnemiesText.color = enemyCountColor;
+                }
                 break;
             default:
                 cornerEnemiesText.text = $"ENEMIES: {spawner.EnemiesRemaining}";

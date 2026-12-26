@@ -336,6 +336,7 @@ public class PlayerCombat : MonoBehaviour, IDamageable
         GameFeel.Flash(gameObject);
         GameFeel.Hitstop(0.08f);
         GameFeel.Shake(0.25f);
+        GamepadRumble.Pulse(0.65f, 0.45f, 0.22f);
         HurtScreenFX.Flash(hurtVignetteDuration);
 
         // Getting hit breaks the string and cancels the swing in progress.
@@ -352,6 +353,7 @@ public class PlayerCombat : MonoBehaviour, IDamageable
         {
             dead = true;
             health = 0f;
+            GamepadRumble.Pulse(0.85f, 0.65f, 0.40f);
             if (anim != null) anim.SetBool(H_IsDead, true);
             if (attackHitbox != null) attackHitbox.gameObject.SetActive(false);
             if (controller != null) controller.ApplyStun(999f, Vector2.zero);
@@ -394,6 +396,7 @@ public class PlayerCombat : MonoBehaviour, IDamageable
         }
 
         GameFeel.Shake(0.25f);
+        GamepadRumble.Pulse(0.85f, 0.60f, 0.35f);
         HurtScreenFX.Flash(hurtVignetteDuration);
         if (anim != null) anim.SetBool(H_IsDead, true);
         if (audioFX != null) audioFX.PlayDeath();

@@ -79,6 +79,27 @@ public class SceneAtmosphere : MonoBehaviour
             saturation = -18f, contrast = 20f, postExposure = -0.22f,
             vignette = 0.50f, vignetteColor = new Color(0.01f, 0.05f, 0.05f),
             bloom = 1.45f, bloomThreshold = 0.78f, glowScale = 1f },
+
+        // Infinite Loop Arena I: misty emerald forest clearing.
+        ["Arena 1"] = new Look {
+            haze = new Color(0.24f, 0.34f, 0.32f), grade = new Color(0.94f, 1.02f, 0.96f),
+            saturation = -8f, contrast = 12f, postExposure = -0.04f,
+            vignette = 0.34f, vignetteColor = new Color(0.03f, 0.06f, 0.05f),
+            bloom = 1.05f, bloomThreshold = 0.88f, glowScale = 0.95f },
+
+        // Infinite Loop Arena II: cool sapphire-indigo twilight.
+        ["Arena 2"] = new Look {
+            haze = new Color(0.12f, 0.20f, 0.30f), grade = new Color(0.88f, 0.96f, 1.06f),
+            saturation = -12f, contrast = 15f, postExposure = -0.10f,
+            vignette = 0.38f, vignetteColor = new Color(0.02f, 0.04f, 0.08f),
+            bloom = 1.15f, bloomThreshold = 0.85f, glowScale = 1.0f },
+
+        // Infinite Loop Arena III: warm ember-amber dusk.
+        ["Arena 3"] = new Look {
+            haze = new Color(0.28f, 0.18f, 0.16f), grade = new Color(1.04f, 0.95f, 0.90f),
+            saturation = -6f, contrast = 14f, postExposure = -0.06f,
+            vignette = 0.38f, vignetteColor = new Color(0.07f, 0.03f, 0.03f),
+            bloom = 1.15f, bloomThreshold = 0.86f, glowScale = 1.0f },
     };
 
     static readonly Look Default = new Look {

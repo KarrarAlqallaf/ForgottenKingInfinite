@@ -69,6 +69,8 @@ public class TimeWarp : MonoBehaviour
 
     Enemy markedEnemy;
     bool requireRightClickRelease;
+    bool usingControllerAim;
+    Vector2 lastControllerAim;
 
     /// <summary>0..1 fill of charge slot <paramref name="index"/>, for the UI.</summary>
     public float ChargeFill(int index)
@@ -79,6 +81,9 @@ public class TimeWarp : MonoBehaviour
     public bool IsSlowing => slowing;
     public bool IsExecuting => executing;
     public float ActionRadius => actionRadius;
+    public Enemy MarkedEnemy => markedEnemy;
+    public bool UsingControllerAim => usingControllerAim;
+    public Vector2 ControllerAimDirection => lastControllerAim;
 
     /// <summary>Restore time-warp charge when the player kills an enemy.</summary>
     public void OnEnemyKilled()
@@ -122,8 +127,14 @@ public class TimeWarp : MonoBehaviour
         if (abilities == null) abilities = GetComponent<PlayerAbilities>();
         bool abilityBusy = abilities != null && abilities.IsAbilityActive;
 
-        bool held = debugHoldWarp || GameSettings.IsPressed(GameAction.TimeWarp);
+        bool gpHeld = GameSettings.IsGamepadActionPressed(GameAction.TimeWarp);
+        bool kbHeld = GameSettings.IsKeyboardActionPressed(GameAction.TimeWarp);
+        bool held = debugHoldWarp || gpHeld || kbHeld;
         if (!held) requireRightClickRelease = false;
+
+        if (gpHeld) usingControllerAim = true;
+        else if (kbHeld) usingControllerAim = false;
+        else usingControllerAim = GameSettings.PreferControllerPrompts && Gamepad.current != null;
 
         bool wantSlow = held && !requireRightClickRelease && !executing && !abilityBusy && !ElementWheel.AnyWheelOpen && charge > 0f && !IsPlayerDead();
 
@@ -315,14 +326,18 @@ public class TimeWarp : MonoBehaviour
     void UpdateHoveredEnemy()
     {
         // When using a controller, pick the enemy in range best aligned with stick aim (or closest).
-        if (GameSettings.PreferControllerPrompts && Gamepad.current != null)
+        if ((usingControllerAim || GameSettings.PreferControllerPrompts) && Gamepad.current != null)
         {
+            usingControllerAim = true;
             var gp = Gamepad.current;
             Vector2 aim = gp.rightStick.ReadValue();
-            if (aim.sqrMagnitude < 0.09f) aim = gp.leftStick.ReadValue();
+            if (aim.sqrMagnitude < 0.06f) aim = gp.leftStick.ReadValue();
+            if (aim.sqrMagnitude < 0.06f) aim = gp.dpad.ReadValue();
+            lastControllerAim = aim.sqrMagnitude >= 0.06f ? aim.normalized : Vector2.zero;
             SetHighlightedEnemy(EnemyForGamepadAim(aim));
             return;
         }
+        lastControllerAim = Vector2.zero;
 
         var mouse = Mouse.current;
         if (mouse == null)

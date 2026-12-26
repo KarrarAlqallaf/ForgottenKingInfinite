@@ -28,6 +28,14 @@ public enum InputDeviceMode
     Controller = 2
 }
 
+/// <summary>Controller button glyph family inferred from the connected Gamepad.</summary>
+public enum GamepadGlyphStyle
+{
+    Xbox = 0,
+    PlayStation = 1,
+    Nintendo = 2
+}
+
 /// <summary>Mouse buttons that can be assigned to a Keyboard &amp; Mouse action.</summary>
 public enum MouseButtonBinding
 {
@@ -218,8 +226,13 @@ public static class GameSettings
     const string KeyUiVol = "FK_Vol_Ui";
     const string KeyEnemyDifficulty = "FK_EnemyDifficulty";
     const string KeyInputMode = "FK_InputMode";
+    const string KeyControllerRumble = "FK_ControllerRumble";
     const string KeyKbPrefix = "FK_Bind_KB_";
     const string KeyGpPrefix = "FK_Bind_GP_";
+
+    const float StickDeadzone = 0.22f;
+    const float StickDigitalThreshold = 0.45f;
+    const float TriggerPressThreshold = 0.35f;
 
     const float DefaultMasterVolume = 1.0f;
     const float DefaultSfxVolume = 0.85f;
@@ -269,7 +282,12 @@ public static class GameSettings
     static float uiVolume = DefaultUiVolume;
     static float enemyDifficulty = DefaultEnemyDifficulty;
     static InputDeviceMode deviceMode = InputDeviceMode.Auto;
+    static bool controllerRumbleEnabled = true;
     static bool lastUsedGamepad;
+    static int lastGamepadEdgeFrame = -1;
+    static int prevGamepadMask;
+    static int currGamepadMask;
+    static int lastDevicePollFrame = -1;
 
     static readonly Dictionary<GameAction, KeyboardMouseBinding> kbBindings = new Dictionary<GameAction, KeyboardMouseBinding>();
     static readonly Dictionary<GameAction, GamepadControlBinding> gpBindings = new Dictionary<GameAction, GamepadControlBinding>();
@@ -282,6 +300,10 @@ public static class GameSettings
         initialized = false;
         OnSettingsChanged = null;
         lastUsedGamepad = false;
+        lastGamepadEdgeFrame = -1;
+        prevGamepadMask = 0;
+        currGamepadMask = 0;
+        lastDevicePollFrame = -1;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -408,6 +430,56 @@ public static class GameSettings
         }
     }
 
+    /// <summary>Whether gamepad vibration / haptics are enabled.</summary>
+    public static bool ControllerRumbleEnabled
+    {
+        get { EnsureInitialized(); return controllerRumbleEnabled; }
+        set
+        {
+            EnsureInitialized();
+            if (controllerRumbleEnabled == value) return;
+            controllerRumbleEnabled = value;
+            PlayerPrefs.SetInt(KeyControllerRumble, controllerRumbleEnabled ? 1 : 0);
+            PlayerPrefs.Save();
+            if (!controllerRumbleEnabled) GamepadRumble.Stop();
+            OnSettingsChanged?.Invoke();
+        }
+    }
+
+    public static bool IsGamepadConnected => Gamepad.current != null;
+
+    /// <summary>Infers Xbox / PlayStation / Nintendo prompt style from the active Gamepad.</summary>
+    public static GamepadGlyphStyle GetActiveGlyphStyle()
+    {
+        var gp = Gamepad.current;
+        if (gp == null) return GamepadGlyphStyle.Xbox;
+
+        string probe = (gp.layout ?? string.Empty) + " " +
+                       (gp.displayName ?? string.Empty) + " " +
+                       (gp.description.manufacturer ?? string.Empty) + " " +
+                       (gp.description.product ?? string.Empty);
+
+        if (probe.IndexOf("DualShock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("DualSense", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("PlayStation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("Sony", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("PS4", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("PS5", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return GamepadGlyphStyle.PlayStation;
+        }
+
+        if (probe.IndexOf("Switch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("Nintendo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("Pro Controller", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            probe.IndexOf("Joy-Con", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return GamepadGlyphStyle.Nintendo;
+        }
+
+        return GamepadGlyphStyle.Xbox;
+    }
+
     /// <summary>True when UI prompts should display Controller glyphs rather than Keyboard keys.</summary>
     public static bool PreferControllerPrompts
     {
@@ -423,38 +495,53 @@ public static class GameSettings
     /// <summary>Tracks which device was most recently touched so Auto prompts stay accurate.</summary>
     public static void PollActiveDevice()
     {
+        int frame = Time.frameCount;
+        if (lastDevicePollFrame == frame) return;
+        lastDevicePollFrame = frame;
+
+        EnsureInitialized();
+        EnsureGamepadEdgeState();
+
+        bool prevPrefer = PreferControllerPrompts;
         var gp = Gamepad.current;
         if (gp != null)
         {
-            if (gp.leftStick.ReadValue().sqrMagnitude > 0.16f ||
-                gp.rightStick.ReadValue().sqrMagnitude > 0.16f ||
-                gp.buttonSouth.wasPressedThisFrame ||
-                gp.buttonEast.wasPressedThisFrame ||
-                gp.buttonWest.wasPressedThisFrame ||
-                gp.buttonNorth.wasPressedThisFrame ||
-                gp.dpad.ReadValue().sqrMagnitude > 0.1f ||
-                gp.startButton.wasPressedThisFrame ||
-                gp.leftShoulder.wasPressedThisFrame ||
-                gp.rightShoulder.wasPressedThisFrame ||
-                gp.leftTrigger.ReadValue() > 0.3f ||
-                gp.rightTrigger.ReadValue() > 0.3f)
+            if (gp.leftStick.ReadValue().sqrMagnitude > StickDeadzone * StickDeadzone ||
+                gp.rightStick.ReadValue().sqrMagnitude > StickDeadzone * StickDeadzone ||
+                currGamepadMask != 0)
             {
                 lastUsedGamepad = true;
+                if (PreferControllerPrompts != prevPrefer) OnSettingsChanged?.Invoke();
                 return;
             }
+        }
+        else if (lastUsedGamepad)
+        {
+            lastUsedGamepad = false;
+            if (PreferControllerPrompts != prevPrefer) OnSettingsChanged?.Invoke();
         }
 
         var kb = Keyboard.current;
         if (kb != null && kb.anyKey.wasPressedThisFrame)
         {
             lastUsedGamepad = false;
+            if (PreferControllerPrompts != prevPrefer) OnSettingsChanged?.Invoke();
             return;
         }
 
         var mouse = Mouse.current;
-        if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
+        if (mouse != null)
         {
-            lastUsedGamepad = false;
+            bool mouseClicked = mouse.leftButton.wasPressedThisFrame ||
+                                mouse.rightButton.wasPressedThisFrame ||
+                                mouse.middleButton.wasPressedThisFrame;
+            bool mouseMovedInMenu = GameMenuUI.IsGameplayBlocked &&
+                                    mouse.delta.ReadValue().sqrMagnitude > 36f;
+            if (mouseClicked || mouseMovedInMenu)
+            {
+                lastUsedGamepad = false;
+                if (PreferControllerPrompts != prevPrefer) OnSettingsChanged?.Invoke();
+            }
         }
     }
 
@@ -549,27 +636,98 @@ public static class GameSettings
 
     public static string GetGamepadDisplayName(GamepadControlBinding control)
     {
+        var style = GetActiveGlyphStyle();
         switch (control)
         {
-            case GamepadControlBinding.ButtonSouth:     return "A / Cross";
-            case GamepadControlBinding.ButtonEast:      return "B / Circle";
-            case GamepadControlBinding.ButtonWest:      return "X / Square";
-            case GamepadControlBinding.ButtonNorth:     return "Y / Triangle";
-            case GamepadControlBinding.LeftShoulder:    return "LB / L1";
-            case GamepadControlBinding.RightShoulder:   return "RB / R1";
-            case GamepadControlBinding.LeftTrigger:     return "LT / L2";
-            case GamepadControlBinding.RightTrigger:    return "RT / R2";
-            case GamepadControlBinding.LeftStickPress:  return "L3 (Left Stick)";
-            case GamepadControlBinding.RightStickPress: return "R3 (Right Stick)";
+            case GamepadControlBinding.ButtonSouth:
+                return style == GamepadGlyphStyle.PlayStation ? "Cross"
+                     : style == GamepadGlyphStyle.Nintendo    ? "B"
+                     : "A";
+            case GamepadControlBinding.ButtonEast:
+                return style == GamepadGlyphStyle.PlayStation ? "Circle"
+                     : style == GamepadGlyphStyle.Nintendo    ? "A"
+                     : "B";
+            case GamepadControlBinding.ButtonWest:
+                return style == GamepadGlyphStyle.PlayStation ? "Square"
+                     : style == GamepadGlyphStyle.Nintendo    ? "Y"
+                     : "X";
+            case GamepadControlBinding.ButtonNorth:
+                return style == GamepadGlyphStyle.PlayStation ? "Triangle"
+                     : style == GamepadGlyphStyle.Nintendo    ? "X"
+                     : "Y";
+            case GamepadControlBinding.LeftShoulder:
+                return style == GamepadGlyphStyle.PlayStation ? "L1"
+                     : style == GamepadGlyphStyle.Nintendo    ? "L"
+                     : "LB";
+            case GamepadControlBinding.RightShoulder:
+                return style == GamepadGlyphStyle.PlayStation ? "R1"
+                     : style == GamepadGlyphStyle.Nintendo    ? "R"
+                     : "RB";
+            case GamepadControlBinding.LeftTrigger:
+                return style == GamepadGlyphStyle.PlayStation ? "L2"
+                     : style == GamepadGlyphStyle.Nintendo    ? "ZL"
+                     : "LT";
+            case GamepadControlBinding.RightTrigger:
+                return style == GamepadGlyphStyle.PlayStation ? "R2"
+                     : style == GamepadGlyphStyle.Nintendo    ? "ZR"
+                     : "RT";
+            case GamepadControlBinding.LeftStickPress:  return "L3";
+            case GamepadControlBinding.RightStickPress: return "R3";
             case GamepadControlBinding.DpadUp:          return "D-Pad Up";
             case GamepadControlBinding.DpadDown:        return "D-Pad Down";
             case GamepadControlBinding.DpadLeft:        return "D-Pad Left";
             case GamepadControlBinding.DpadRight:       return "D-Pad Right";
-            case GamepadControlBinding.Start:           return "START / Options";
-            case GamepadControlBinding.Select:          return "SELECT / Share";
+            case GamepadControlBinding.Start:
+                return style == GamepadGlyphStyle.PlayStation ? "OPTIONS"
+                     : style == GamepadGlyphStyle.Nintendo    ? "+"
+                     : "START";
+            case GamepadControlBinding.Select:
+                return style == GamepadGlyphStyle.PlayStation ? "SHARE"
+                     : style == GamepadGlyphStyle.Nintendo    ? "-"
+                     : "VIEW";
             case GamepadControlBinding.LeftStickLeft:   return "L-Stick Left";
             case GamepadControlBinding.LeftStickRight:  return "L-Stick Right";
             default:                                    return control.ToString();
+        }
+    }
+
+    /// <summary>Compact 1-4 character badge label so small HUD key boxes never clip.</summary>
+    public static string GetGamepadShortName(GamepadControlBinding control)
+    {
+        var style = GetActiveGlyphStyle();
+        switch (control)
+        {
+            case GamepadControlBinding.ButtonSouth:
+                return style == GamepadGlyphStyle.PlayStation ? "X"
+                     : style == GamepadGlyphStyle.Nintendo    ? "B"
+                     : "A";
+            case GamepadControlBinding.ButtonEast:
+                return style == GamepadGlyphStyle.PlayStation ? "O"
+                     : style == GamepadGlyphStyle.Nintendo    ? "A"
+                     : "B";
+            case GamepadControlBinding.ButtonWest:
+                return style == GamepadGlyphStyle.PlayStation ? "SQ"
+                     : style == GamepadGlyphStyle.Nintendo    ? "Y"
+                     : "X";
+            case GamepadControlBinding.ButtonNorth:
+                return style == GamepadGlyphStyle.PlayStation ? "TR"
+                     : style == GamepadGlyphStyle.Nintendo    ? "X"
+                     : "Y";
+            case GamepadControlBinding.DpadUp:          return "UP";
+            case GamepadControlBinding.DpadDown:        return "DN";
+            case GamepadControlBinding.DpadLeft:        return "LT";
+            case GamepadControlBinding.DpadRight:       return "RT";
+            case GamepadControlBinding.Start:
+                return style == GamepadGlyphStyle.PlayStation ? "OPT"
+                     : style == GamepadGlyphStyle.Nintendo    ? "+"
+                     : "MENU";
+            case GamepadControlBinding.Select:
+                return style == GamepadGlyphStyle.PlayStation ? "SHR"
+                     : style == GamepadGlyphStyle.Nintendo    ? "-"
+                     : "VIEW";
+            case GamepadControlBinding.LeftStickLeft:   return "LS<";
+            case GamepadControlBinding.LeftStickRight:  return "LS>";
+            default:                                    return GetGamepadDisplayName(control);
         }
     }
 
@@ -578,6 +736,34 @@ public static class GameSettings
         return PreferControllerPrompts
             ? GetGamepadDisplayName(GetGamepadBinding(action))
             : GetKeyboardBinding(action).GetShortName();
+    }
+
+    public static string GetPromptShortLabel(GameAction action)
+    {
+        return PreferControllerPrompts
+            ? GetGamepadShortName(GetGamepadBinding(action))
+            : GetKeyboardBinding(action).GetShortName();
+    }
+
+    public static string GetJournalPromptLabel()
+    {
+        return PreferControllerPrompts
+            ? GetGamepadDisplayName(GamepadControlBinding.Select)
+            : "J";
+    }
+
+    public static string GetConfirmPromptLabel()
+    {
+        return PreferControllerPrompts
+            ? GetGamepadDisplayName(GamepadControlBinding.ButtonSouth)
+            : "ENTER";
+    }
+
+    public static string GetCancelPromptLabel()
+    {
+        return PreferControllerPrompts
+            ? GetGamepadDisplayName(GamepadControlBinding.ButtonEast)
+            : "ESC";
     }
 
     // ==================== GAMEPLAY INPUT POLLING ====================
@@ -684,7 +870,13 @@ public static class GameSettings
         if (leftBind == GamepadControlBinding.LeftStickLeft || rightBind == GamepadControlBinding.LeftStickRight)
         {
             float sx = gp.leftStick.x.ReadValue();
-            if (Mathf.Abs(sx) > 0.2f) x += sx;
+            if (Mathf.Abs(sx) > StickDeadzone)
+            {
+                // Re-map beyond deadzone smoothly into [0..1]
+                float sign = Mathf.Sign(sx);
+                float mag = Mathf.InverseLerp(StickDeadzone, 1f, Mathf.Abs(sx));
+                x += sign * mag;
+            }
         }
 
         if (IsGamepadControlPressed(gp, leftBind) || (leftBind == GamepadControlBinding.LeftStickLeft && gp.dpad.left.isPressed))
@@ -728,20 +920,64 @@ public static class GameSettings
         }
     }
 
-    public static bool IsGamepadControlPressed(Gamepad gp, GamepadControlBinding binding)
+    static void EnsureGamepadEdgeState()
+    {
+        int frame = Time.frameCount;
+        if (lastGamepadEdgeFrame == frame) return;
+
+        prevGamepadMask = (lastGamepadEdgeFrame == frame - 1) ? currGamepadMask : 0;
+        currGamepadMask = 0;
+        lastGamepadEdgeFrame = frame;
+
+        var gp = Gamepad.current;
+        if (gp == null) return;
+
+        for (int i = 0; i < RebindableGamepadControls.Length; i++)
+        {
+            var c = RebindableGamepadControls[i];
+            if (SampleGamepadControlRaw(gp, c))
+                currGamepadMask |= 1 << (int)c;
+        }
+    }
+
+    static bool SampleGamepadControlRaw(Gamepad gp, GamepadControlBinding binding)
     {
         if (gp == null) return false;
-        if (binding == GamepadControlBinding.LeftStickLeft)  return gp.leftStick.x.ReadValue() < -0.35f;
-        if (binding == GamepadControlBinding.LeftStickRight) return gp.leftStick.x.ReadValue() > 0.35f;
-        var ctrl = GetGamepadButton(gp, binding);
-        return ctrl != null && ctrl.isPressed;
+        switch (binding)
+        {
+            case GamepadControlBinding.LeftStickLeft:  return gp.leftStick.x.ReadValue() < -StickDigitalThreshold;
+            case GamepadControlBinding.LeftStickRight: return gp.leftStick.x.ReadValue() > StickDigitalThreshold;
+            case GamepadControlBinding.LeftTrigger:    return gp.leftTrigger.ReadValue() >= TriggerPressThreshold;
+            case GamepadControlBinding.RightTrigger:   return gp.rightTrigger.ReadValue() >= TriggerPressThreshold;
+            default:
+                var ctrl = GetGamepadButton(gp, binding);
+                return ctrl != null && ctrl.isPressed;
+        }
+    }
+
+    public static bool IsGamepadControlPressed(Gamepad gp, GamepadControlBinding binding)
+    {
+        return SampleGamepadControlRaw(gp, binding);
     }
 
     public static bool WasGamepadControlPressedThisFrame(Gamepad gp, GamepadControlBinding binding)
     {
         if (gp == null) return false;
-        var ctrl = GetGamepadButton(gp, binding);
-        return ctrl != null && ctrl.wasPressedThisFrame;
+        EnsureGamepadEdgeState();
+        int bit = 1 << (int)binding;
+        if ((currGamepadMask & bit) != 0 && (prevGamepadMask & bit) == 0)
+            return true;
+
+        // Also honour Input System sub-frame button taps for digital buttons
+        if (binding != GamepadControlBinding.LeftTrigger &&
+            binding != GamepadControlBinding.RightTrigger &&
+            binding != GamepadControlBinding.LeftStickLeft &&
+            binding != GamepadControlBinding.LeftStickRight)
+        {
+            var ctrl = GetGamepadButton(gp, binding);
+            if (ctrl != null && ctrl.wasPressedThisFrame) return true;
+        }
+        return false;
     }
 
     // ==================== REBINDING CAPTURE ====================
@@ -798,7 +1034,11 @@ public static class GameSettings
     /// Polls Gamepad for a newly pressed controller button during interactive rebinding.
     /// Escape on keyboard cancels cleanly.
     /// </summary>
-    public static bool TryCaptureGamepad(out GamepadControlBinding captured, out bool cancelled)
+    /// <summary>
+    /// Polls Gamepad for a newly pressed controller button during interactive rebinding.
+    /// Escape on keyboard (or Start on controller, unless rebinding Pause) cancels cleanly.
+    /// </summary>
+    public static bool TryCaptureGamepad(out GamepadControlBinding captured, out bool cancelled, bool allowStartCancel = true)
     {
         captured = default;
         cancelled = false;
@@ -812,6 +1052,12 @@ public static class GameSettings
 
         var gp = Gamepad.current;
         if (gp == null) return false;
+
+        if (allowStartCancel && WasGamepadControlPressedThisFrame(gp, GamepadControlBinding.Start))
+        {
+            cancelled = true;
+            return true;
+        }
 
         for (int i = 0; i < RebindableGamepadControls.Length; i++)
         {
@@ -850,6 +1096,7 @@ public static class GameSettings
         deviceMode = Enum.IsDefined(typeof(InputDeviceMode), modeVal)
             ? (InputDeviceMode)modeVal
             : InputDeviceMode.Auto;
+        controllerRumbleEnabled = PlayerPrefs.GetInt(KeyControllerRumble, 1) != 0;
 
         kbBindings.Clear();
         gpBindings.Clear();
@@ -919,6 +1166,8 @@ public static class GameSettings
         EnsureInitialized();
         deviceMode = InputDeviceMode.Auto;
         PlayerPrefs.SetInt(KeyInputMode, (int)deviceMode);
+        controllerRumbleEnabled = true;
+        PlayerPrefs.SetInt(KeyControllerRumble, 1);
         enemyDifficulty = DefaultEnemyDifficulty;
         PlayerPrefs.SetFloat(KeyEnemyDifficulty, enemyDifficulty);
         ResetAudioDefaults();

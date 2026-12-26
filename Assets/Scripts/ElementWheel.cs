@@ -114,6 +114,8 @@ public class ElementWheel : MonoBehaviour
     float shown;          // 0 closed, 1 open
     bool wasOpen;
     bool equippedThisOpen;
+    int latchedControllerIndex = -1;
+    bool usedControllerThisOpen;
 
     static Sprite discSprite;
     static Sprite ringSprite;
@@ -421,6 +423,8 @@ public class ElementWheel : MonoBehaviour
         if (open && !wasOpen)
         {
             equippedThisOpen = false;
+            latchedControllerIndex = -1;
+            usedControllerThisOpen = GameSettings.PreferControllerPrompts && Gamepad.current != null;
         }
 
         float dt = Time.unscaledDeltaTime;
@@ -523,15 +527,23 @@ public class ElementWheel : MonoBehaviour
             if (gp != null)
             {
                 stick = gp.rightStick.ReadValue();
-                if (stick.sqrMagnitude < 0.16f) stick = gp.leftStick.ReadValue();
+                if (stick.sqrMagnitude < 0.12f) stick = gp.leftStick.ReadValue();
+                if (stick.sqrMagnitude < 0.12f) stick = gp.dpad.ReadValue();
             }
 
-            if (stick.sqrMagnitude >= 0.16f)
+            if (stick.sqrMagnitude >= 0.12f)
             {
                 float deg = Mathf.Atan2(stick.y, stick.x) * Mathf.Rad2Deg;
                 float step = 360f / count;
                 float rel = Mathf.Repeat(90f - deg + step * 0.5f, 360f);
                 hoverIndex = Mathf.Clamp((int)(rel / step), 0, count - 1);
+                latchedControllerIndex = hoverIndex;
+                usedControllerThisOpen = true;
+            }
+            else if (usedControllerThisOpen || GameSettings.PreferControllerPrompts)
+            {
+                // Keep the last stick/D-Pad wedge latched so releasing the stick before releasing LB still equips it.
+                hoverIndex = (latchedControllerIndex >= 0 && latchedControllerIndex < count) ? latchedControllerIndex : -1;
             }
             else
             {
@@ -646,7 +658,9 @@ public class ElementWheel : MonoBehaviour
             centerTitle.color = new Color(0.94f, 0.86f, 0.64f);
             string wheelKey = GameSettings.GetPromptLabel(GameAction.ElementWheel);
             string useKey = GameSettings.GetPromptLabel(GameAction.UseAbility);
-            centerDesc.text = $"Hover a power & release [{wheelKey}] to equip.\nPress [{useKey}] in combat to cast.";
+            centerDesc.text = GameSettings.PreferControllerPrompts
+                ? $"Tilt stick & release [{wheelKey}] to equip.\nPress [{useKey}] in combat to cast."
+                : $"Hover a power & release [{wheelKey}] to equip.\nPress [{useKey}] in combat to cast.";
         }
     }
 }

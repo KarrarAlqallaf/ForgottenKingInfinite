@@ -413,7 +413,7 @@ public class CaveHubController : MonoBehaviour
         }
         else
         {
-            hubObjectiveText.text = "KEYS I & II PLACED (2 / 3) • Clues I & II recovered — Press [J] to review your Story Journal";
+            hubObjectiveText.text = $"KEYS I & II PLACED (2 / 3) • Clues I & II recovered — Press [{GameSettings.GetJournalPromptLabel()}] to review your Story Journal";
         }
     }
 

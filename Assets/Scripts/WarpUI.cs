@@ -22,6 +22,7 @@ public class WarpUI : MonoBehaviour
 
     TimeWarp warp;
     LineRenderer ring;
+    LineRenderer lockReticle;
     float shown;
     static Texture2D cursorTex;
     bool cursorApplied;
@@ -30,10 +31,14 @@ public class WarpUI : MonoBehaviour
     {
         warp = GetComponent<TimeWarp>();
         BuildRing();
+        BuildLockReticle();
     }
 
-    void OnDisable() => RestoreCursor();
-    void OnDestroy() => RestoreCursor();
+    void OnDisable()
+    {
+        RestoreCursor();
+        if (lockReticle != null) lockReticle.gameObject.SetActive(false);
+    }
 
     void BuildRing()
     {
@@ -59,6 +64,29 @@ public class WarpUI : MonoBehaviour
         ring.material = mat;
         ring.startColor = ring.endColor = ringColor;
         go.SetActive(false);
+    }
+
+    void BuildLockReticle()
+    {
+        var go = new GameObject("WarpControllerLockReticle");
+        lockReticle = go.AddComponent<LineRenderer>();
+        lockReticle.useWorldSpace = true;
+        lockReticle.loop = true;
+        lockReticle.positionCount = 4;
+        lockReticle.widthMultiplier = 0.09f;
+        lockReticle.numCapVertices = 2;
+        lockReticle.alignment = LineAlignment.View;
+        lockReticle.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        lockReticle.receiveShadows = false;
+        lockReticle.material = ring != null ? ring.material : new Material(Shader.Find("Sprites/Default"));
+        lockReticle.startColor = lockReticle.endColor = cursorColor;
+        go.SetActive(false);
+    }
+
+    void OnDestroy()
+    {
+        RestoreCursor();
+        if (lockReticle != null) Destroy(lockReticle.gameObject);
     }
 
     void Update()
@@ -95,9 +123,42 @@ public class WarpUI : MonoBehaviour
             }
         }
 
+        UpdateControllerReticle(active);
+
         if (!swapCursor) return;
-        if (active && !cursorApplied) ApplyCursor();
-        else if (!active && cursorApplied) RestoreCursor();
+        bool useMouseCursor = active && !(warp != null && warp.UsingControllerAim);
+        if (useMouseCursor && !cursorApplied) ApplyCursor();
+        else if (!useMouseCursor && cursorApplied) RestoreCursor();
+    }
+
+    void UpdateControllerReticle(bool active)
+    {
+        if (lockReticle == null) return;
+        Enemy target = (active && warp != null && warp.UsingControllerAim) ? warp.MarkedEnemy : null;
+        bool showReticle = target != null && !target.IsDead && !target.IsUntargetable;
+
+        if (lockReticle.gameObject.activeSelf != showReticle)
+            lockReticle.gameObject.SetActive(showReticle);
+
+        if (!showReticle) return;
+
+        var targetBox = target.GetComponent<BoxCollider>();
+        Vector3 center = targetBox != null ? targetBox.bounds.center : target.transform.position;
+        center.z = transform.position.z - 0.1f;
+
+        float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 10f);
+        float radius = (targetBox != null ? Mathf.Max(targetBox.bounds.extents.x, targetBox.bounds.extents.y) + 0.35f : 1.15f) * pulse;
+        float rot = Time.unscaledTime * 1.6f;
+
+        for (int i = 0; i < 4; i++)
+        {
+            float a = rot + i * (Mathf.PI * 0.5f);
+            lockReticle.SetPosition(i, center + new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f));
+        }
+
+        Color c = cursorColor;
+        c.a = 0.92f;
+        lockReticle.startColor = lockReticle.endColor = c;
     }
 
     void ApplyCursor()

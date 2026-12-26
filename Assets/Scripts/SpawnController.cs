@@ -34,17 +34,17 @@ public class SpawnController : MonoBehaviour
     [Tooltip("Automatically start round 1 when the scene starts.")]
     public bool spawnOnStart = true;
     [Tooltip("Number of enemies spawned in the first round.")]
-    [Min(0)] public int firstRoundCount = 5;
+    [Min(0)] public int firstRoundCount = 3;
     [Tooltip("Additional enemies added per round after round 1.")]
-    [Min(0)] public int enemiesAddedPerRound = 2;
+    [Min(0)] public int enemiesAddedPerRound = 1;
     [Tooltip("Maximum enemies spawned in a single round (0 = uncapped).")]
     [Min(0)] public int maxEnemiesPerRound = 30;
     [Tooltip("Optional per-round overrides (index 0 = round 1). Values > 0 override the formula.")]
     public int[] roundCountOverrides;
 
     [Header("Round Progression")]
-    [Tooltip("Automatically advance to the next round when all enemies in the current round are killed.")]
-    public bool autoAdvanceRounds = true;
+    [Tooltip("Automatically advance to the next round when all enemies in the current round are killed (false when end-of-round portals advance rounds).")]
+    public bool autoAdvanceRounds = false;
     [Tooltip("Seconds of breathing room between clearing a round and spawning the next round.")]
     [Min(0f)] public float timeBetweenRounds = 3f;
     [Tooltip("Optional delay before round 1 starts when spawnOnStart is enabled.")]
@@ -61,6 +61,22 @@ public class SpawnController : MonoBehaviour
     [Min(0f)] public float damageScalePerRound = 0.05f;
     [Tooltip("Health restored to the player upon clearing a round (0 = no heal).")]
     [Min(0f)] public float healPlayerBetweenRounds = 15f;
+    [Tooltip("Speed multiplier & ceiling component on GameSystems that makes enemies faster every round.")]
+    public EnemySpeedScaler speedScaler;
+
+    [Header("Boss Rounds")]
+    [Tooltip("Spawn a Giant Boss enemy every N rounds (e.g. 7 = Round 7, 14, 21...). Set 0 to disable.")]
+    [Min(0)] public int bossRoundInterval = 7;
+    [Tooltip("Base uniform visual/collider scale multiplier for the Giant Boss on its first cycle (Round 7).")]
+    [Min(1.1f)] public float bossBaseScale = 1.65f;
+    [Tooltip("Extra uniform scale added on each subsequent boss cycle, clamped to bossMaxScale.")]
+    [Min(0f)] public float bossScalePerCycle = 0.08f;
+    [Tooltip("Maximum uniform scale ceiling for Giant Bosses so they fit arena platform clearances.")]
+    [Min(1.1f)] public float bossMaxScale = 2.15f;
+    [Tooltip("Baseline Boss HP multiplier relative to the 30 HP soldier baseline.")]
+    [Min(1f)] public float bossBaseHealthMultiplier = 6.0f;
+    [Tooltip("Extra fraction of Boss HP added per subsequent boss cycle.")]
+    [Min(0f)] public float bossHealthPerCycle = 0.45f;
 
     [Header("Difficulty")]
     [Tooltip("How difficult enemies are to finish (scales HP, damage, hit-stun resistance, aggression, and defensive push). Multiplies with Settings > Enemy Difficulty.")]
@@ -129,6 +145,14 @@ public class SpawnController : MonoBehaviour
     public int RoundKills => roundKills;
     public float NextRoundCountdown => Mathf.Max(0f, nextRoundTimer);
     public bool IsIntermission => state == RoundState.Intermission;
+    public Enemy ActiveBoss { get; private set; }
+
+    /// <summary>True when <paramref name="round"/> is a scheduled Giant Boss round (e.g. 7, 14, 21...).</summary>
+    public bool IsBossRound(int round) => bossRoundInterval > 0 && round > 0 && (round % bossRoundInterval == 0);
+
+    /// <summary>1-based boss cycle index (1 on Round 7, 2 on Round 14, etc.).</summary>
+    public int GetBossCycle(int round) =>
+        (bossRoundInterval > 0 && round > 0) ? Mathf.Max(1, round / bossRoundInterval) : 1;
 
     /// <summary>Number of currently spawned enemies that are still alive.</summary>
     public int AliveEnemyCount
@@ -153,6 +177,11 @@ public class SpawnController : MonoBehaviour
     void Awake()
     {
         if (Instance == null) Instance = this;
+
+        if (speedScaler == null)
+        {
+            speedScaler = GetComponent<EnemySpeedScaler>() ?? UnityEngine.Object.FindAnyObjectByType<EnemySpeedScaler>();
+        }
 
         CachePlayer();
         // Platforms operate at z = 0; auto-correct legacy -9f serialized value if present
@@ -180,6 +209,13 @@ public class SpawnController : MonoBehaviour
     void Start()
     {
         CachePlayer();
+
+        if (speedScaler == null)
+        {
+            speedScaler = GetComponent<EnemySpeedScaler>()
+                          ?? UnityEngine.Object.FindAnyObjectByType<EnemySpeedScaler>()
+                          ?? gameObject.AddComponent<EnemySpeedScaler>();
+        }
 
         if (showRoundUI && UnityEngine.Object.FindAnyObjectByType<RoundUI>() == null)
         {
@@ -291,6 +327,7 @@ public class SpawnController : MonoBehaviour
     /// <summary>Destroys all currently spawned enemies and restarts from round 1.</summary>
     public void RestartRounds()
     {
+        ActiveBoss = null;
         for (int i = spawnedEnemies.Count - 1; i >= 0; i--)
         {
             if (spawnedEnemies[i] != null)
@@ -328,7 +365,7 @@ public class SpawnController : MonoBehaviour
         return Mathf.Max(0, count);
     }
 
-    /// <summary>Spawns the configured number of random enemies for the given 1-based round.</summary>
+    /// <summary>Spawns the configured number of random enemies (plus a Giant Boss every N rounds) for the given 1-based round.</summary>
     public void SpawnRound(int round)
     {
         CleanupInactiveCorpses();
@@ -338,6 +375,12 @@ public class SpawnController : MonoBehaviour
         nextRoundTimer = 0f;
         roundKills = 0;
         remainingToSpawn = 0;
+        ActiveBoss = null;
+
+        if (speedScaler != null)
+        {
+            speedScaler.EvaluateMultiplier(currentRound);
+        }
 
         if (enemyPrefabs == null || enemyPrefabs.Length == 0)
         {
@@ -347,11 +390,21 @@ public class SpawnController : MonoBehaviour
         }
 
         CachePlayer();
-        int count = GetEnemyCountForRound(currentRound);
-        currentRoundTotalEnemies = count;
+        int regularCount = GetEnemyCountForRound(currentRound);
+        bool spawnBoss = IsBossRound(currentRound);
+        currentRoundTotalEnemies = regularCount + (spawnBoss ? 1 : 0);
         state = RoundState.InProgress;
 
-        if (count == 0)
+        if (spawnBoss)
+        {
+            ActiveBoss = SpawnGiantBossForCurrentRound();
+            if (ActiveBoss == null)
+            {
+                currentRoundTotalEnemies = regularCount;
+            }
+        }
+
+        if (currentRoundTotalEnemies == 0)
         {
             lastReportedRemaining = 0;
             OnRoundStarted?.Invoke(currentRound);
@@ -360,18 +413,21 @@ public class SpawnController : MonoBehaviour
             return;
         }
 
-        if (spawnInterval <= 0f)
+        if (regularCount > 0)
         {
-            for (int i = 0; i < count; i++)
+            if (spawnInterval <= 0f)
+            {
+                for (int i = 0; i < regularCount; i++)
+                {
+                    SpawnScaledEnemyForCurrentRound();
+                }
+            }
+            else
             {
                 SpawnScaledEnemyForCurrentRound();
+                remainingToSpawn = regularCount - 1;
+                spawnIntervalTimer = spawnInterval;
             }
-        }
-        else
-        {
-            SpawnScaledEnemyForCurrentRound();
-            remainingToSpawn = count - 1;
-            spawnIntervalTimer = spawnInterval;
         }
 
         lastReportedRemaining = EnemiesRemaining;
@@ -414,14 +470,19 @@ public class SpawnController : MonoBehaviour
             enemy.ApplyRoundScaling(healthMultiplier, damageMultiplier);
             float diff = difficultyOverride > 0f ? difficultyOverride : EffectiveEnemyDifficulty;
             enemy.ApplyDifficultyTuning(diff);
+            if (speedScaler != null)
+            {
+                speedScaler.ApplyToEnemy(enemy, Mathf.Max(1, currentRound));
+            }
             spawnedEnemies.Add(enemy);
         }
         return enemy;
     }
 
-    /// <summary>Destroys all currently tracked enemies/corpses (used when transitioning between Dead Forest levels).</summary>
+    /// <summary>Destroys all currently tracked enemies/corpses (used when transitioning between arenas).</summary>
     public void ClearAllSpawnedEnemies()
     {
+        ActiveBoss = null;
         for (int i = spawnedEnemies.Count - 1; i >= 0; i--)
         {
             if (spawnedEnemies[i] != null)
@@ -442,7 +503,104 @@ public class SpawnController : MonoBehaviour
         float dmgMult = 1f + roundsPastFirst * damageScalePerRound;
         enemy.ApplyRoundScaling(hpMult, dmgMult);
         enemy.ApplyDifficultyTuning(EffectiveEnemyDifficulty);
+        if (speedScaler != null)
+        {
+            speedScaler.ApplyToEnemy(enemy, currentRound);
+        }
         return enemy;
+    }
+
+    Enemy SpawnGiantBossForCurrentRound()
+    {
+        GameObject bossPrefab = PickBossBasePrefab();
+        if (bossPrefab == null) return null;
+
+        Vector3 position = PickRandomSpawnPosition();
+        GameObject instance = Instantiate(bossPrefab, position, Quaternion.identity);
+        Enemy boss = instance.GetComponent<Enemy>();
+        if (boss == null)
+        {
+            Destroy(instance);
+            return null;
+        }
+
+        int cycle = GetBossCycle(currentRound);
+        int roundsPastFirst = Mathf.Max(0, currentRound - 1);
+        float maxAllowedScale = Mathf.Max(bossBaseScale, bossMaxScale);
+        float scale = Mathf.Clamp(bossBaseScale + (cycle - 1) * bossScalePerCycle, 1.1f, maxAllowedScale);
+        float hpMult = bossBaseHealthMultiplier
+                       * (1f + (cycle - 1) * bossHealthPerCycle)
+                       * (1f + roundsPastFirst * healthScalePerRound * 0.35f);
+        float roundDmgMult = 1f + roundsPastFirst * damageScalePerRound * 0.5f;
+
+        string bossTitle = cycle > 1 ? $"FORGOTTEN GIANT {ToRoman(cycle)}" : "FORGOTTEN GIANT";
+        Color bossColor = (cycle % 2 == 1)
+            ? new Color(1.0f, 0.38f, 0.24f, 1f)
+            : new Color(0.72f, 0.38f, 1.0f, 1f);
+
+        var brain = BossCombatBrain.AttachToBoss(
+            boss,
+            bossName: bossTitle,
+            scaleMultiplier: scale,
+            baseHpMultiplier: hpMult,
+            difficulty: EffectiveEnemyDifficulty,
+            bossColor: bossColor,
+            enrageSpeaker: $"{bossTitle} ENRAGES",
+            enrageLine: "Dark fury surges through the giant!");
+
+        if (brain != null && !Mathf.Approximately(roundDmgMult, 1f))
+        {
+            brain.meleeDamage *= roundDmgMult;
+            brain.dashDamage *= roundDmgMult;
+            brain.slamDamage *= roundDmgMult;
+            brain.waveDamage *= roundDmgMult;
+            boss.attack1Damage *= roundDmgMult;
+            boss.attack2Damage *= roundDmgMult;
+        }
+
+        if (speedScaler != null)
+        {
+            speedScaler.ApplyToEnemy(boss, currentRound);
+        }
+
+        spawnedEnemies.Add(boss);
+        return boss;
+    }
+
+    GameObject PickBossBasePrefab()
+    {
+        if (enemyPrefabs == null || enemyPrefabs.Length == 0) return null;
+        for (int i = 0; i < enemyPrefabs.Length; i++)
+        {
+            GameObject candidate = enemyPrefabs[i];
+            if (candidate == null) continue;
+            string n = candidate.name.ToLowerInvariant();
+            var e = candidate.GetComponent<Enemy>();
+            string en = e != null && !string.IsNullOrEmpty(e.enemyName) ? e.enemyName.ToLowerInvariant() : string.Empty;
+            if (n == "enemy" || n.Contains("soldier") || en.Contains("soldier"))
+            {
+                return candidate;
+            }
+        }
+        return PickRandomPrefab();
+    }
+
+    static string ToRoman(int number)
+    {
+        switch (number)
+        {
+            case 1: return "I";
+            case 2: return "II";
+            case 3: return "III";
+            case 4: return "IV";
+            case 5: return "V";
+            case 6: return "VI";
+            case 7: return "VII";
+            case 8: return "VIII";
+            case 9: return "IX";
+            case 10: return "X";
+            default: return number.ToString();
+        }
     }
 
     void HandleEnemyDied(Enemy deadEnemy)
