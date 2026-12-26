@@ -47,7 +47,8 @@ public class GameMenuUI : MonoBehaviour
         Retry,
         NewGame,
         ContinueGame,
-        SceneTransition
+        SceneTransition,
+        Tutorial
     }
 
     public static GameMenuUI Instance { get; private set; }
@@ -63,6 +64,7 @@ public class GameMenuUI : MonoBehaviour
     public static bool IsGameplayBlocked =>
         (Instance != null && (Instance.CurrentView != MenuView.None || Instance.rebindActive))
         || StoryDialogueUI.IsModalOpen
+        || TutorialController.IsCompleteOverlayOpen
         || Time.unscaledTime < gameplayUnblockTime;
 
     /// <summary>
@@ -280,6 +282,7 @@ public class GameMenuUI : MonoBehaviour
     Button mainContinueBtn;
     Text mainContinueSubText;
     Button mainNewGameBtn;
+    Button mainTutorialBtn;
     Button mainSettingsBtn;
     Button mainQuitBtn;
     Text mainFooterHintText;
@@ -403,7 +406,11 @@ public class GameMenuUI : MonoBehaviour
         if (deferredLaunchPending)
         {
             deferredLaunchPending = false;
-            if (activeLaunchMode == LaunchMode.SceneTransition)
+            if (activeLaunchMode == LaunchMode.Tutorial)
+            {
+                StartTutorialRun();
+            }
+            else if (activeLaunchMode == LaunchMode.SceneTransition)
             {
                 StartSceneTransitionRun();
             }
@@ -462,6 +469,30 @@ public class GameMenuUI : MonoBehaviour
             deferredLaunchPending = true;
             OpenView(MenuView.None, instant: true);
         }
+    }
+
+    void StartTutorialRun()
+    {
+        CacheSceneReferences();
+        if (playerAbsorber != null) playerAbsorber.ClearState();
+        if (playerCombat != null) playerCombat.SetHealth(playerCombat.maxHealth);
+        OpenView(MenuView.None, instant: true);
+        gameplayUnblockTime = Time.unscaledTime + 0.16f;
+    }
+
+    /// <summary>Exits Tutorial Mode cleanly back to the Main Menu without touching saved story progress.</summary>
+    public void ReturnToMainMenuFromTutorial()
+    {
+        PlayBackSound();
+        TutorialMode.Active = false;
+        pendingLaunchMode = LaunchMode.MainMenu;
+        if (TimeController.Instance != null)
+            TimeController.Instance.ResetForSceneTransition();
+        else
+            Time.timeScale = 1f;
+
+        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        SceneManager.LoadScene(TutorialMode.MainMenuSceneName);
     }
 
     void StartSceneTransitionRun()
@@ -881,6 +912,20 @@ public class GameMenuUI : MonoBehaviour
         StartRunFromFreshScene(continueSaved: false);
     }
 
+    void OnClickTutorial()
+    {
+        PlayClickSound();
+        TutorialMode.Active = true;
+        pendingLaunchMode = LaunchMode.Tutorial;
+        if (TimeController.Instance != null)
+            TimeController.Instance.ResetForSceneTransition();
+        else
+            Time.timeScale = 1f;
+
+        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        SceneManager.LoadScene(TutorialMode.TutorialSceneName);
+    }
+
     void OnClickOpenSettings(MenuView returnTo)
     {
         PlayClickSound();
@@ -905,6 +950,11 @@ public class GameMenuUI : MonoBehaviour
     void OnClickRetry()
     {
         PlayClickSound();
+        if (TutorialMode.Active)
+        {
+            ReloadArenaWithMode(LaunchMode.Tutorial);
+            return;
+        }
         string curScene = SceneManager.GetActiveScene().name;
         bool isStoryArena = string.Equals(curScene, "DeadForest", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(curScene, "SunkenCrypt", StringComparison.OrdinalIgnoreCase) ||
@@ -920,6 +970,12 @@ public class GameMenuUI : MonoBehaviour
 
     void OnClickReturnToMainMenu()
     {
+        if (TutorialMode.Active)
+        {
+            ReturnToMainMenuFromTutorial();
+            return;
+        }
+
         PlayBackSound();
         if (playerCombat != null && !playerCombat.IsDead)
             TryAutoSaveActiveRun();
@@ -961,6 +1017,7 @@ public class GameMenuUI : MonoBehaviour
 
     void HandleRoundCleared(int round)
     {
+        if (TutorialMode.Active) return;
         int nextRound = (spawner != null && spawner.maxRounds > 0 && round >= spawner.maxRounds) ? round : round + 1;
         int kills = spawner != null ? spawner.TotalKills : 0;
         float hp = playerCombat != null ? playerCombat.health : 100f;
@@ -1001,6 +1058,7 @@ public class GameMenuUI : MonoBehaviour
 
     void TryAutoSaveActiveRun()
     {
+        if (TutorialMode.Active) return;
         if (CurrentView == MenuView.MainMenu || CurrentView == MenuView.IntroVideo) return;
         if (spawner == null || spawner.CurrentRound <= 0) return;
         if (playerCombat != null && playerCombat.IsDead) return;
@@ -1014,6 +1072,7 @@ public class GameMenuUI : MonoBehaviour
 
     void TryAutoSaveOnDeath()
     {
+        if (TutorialMode.Active) return;
         if (spawner == null) return;
         int reached = Mathf.Max(1, spawner.CurrentRound > 0 ? spawner.CurrentRound : spawner.PendingRound);
         GameSaveData.SaveProgress(reached, spawner.TotalKills, -1f, playerAbsorber);
@@ -1092,10 +1151,17 @@ public class GameMenuUI : MonoBehaviour
 
     void RefreshPauseMenu()
     {
-        if (pauseStatsText != null && spawner != null)
+        if (pauseStatsText != null)
         {
-            int r = Mathf.Max(1, spawner.CurrentRound > 0 ? spawner.CurrentRound : spawner.PendingRound);
-            pauseStatsText.text = $"ROUND {r}   •   {spawner.TotalKills} ENEMIES SLAIN";
+            if (TutorialMode.Active)
+            {
+                pauseStatsText.text = "TUTORIAL MODE";
+            }
+            else if (spawner != null)
+            {
+                int r = Mathf.Max(1, spawner.CurrentRound > 0 ? spawner.CurrentRound : spawner.PendingRound);
+                pauseStatsText.text = $"ROUND {r}   •   {spawner.TotalKills} ENEMIES SLAIN";
+            }
         }
     }
 
@@ -2319,7 +2385,7 @@ void InitPortalVideoPlayers()
         var stackRT = stackGO.GetComponent<RectTransform>();
         stackRT.anchorMin = stackRT.anchorMax = new Vector2(0.5f, 0.52f);
         stackRT.pivot = new Vector2(0.5f, 0.5f);
-        stackRT.sizeDelta = new Vector2(760f, 760f);
+        stackRT.sizeDelta = new Vector2(760f, 820f);
 
         var vlg = stackGO.GetComponent<VerticalLayoutGroup>();
         vlg.childAlignment = TextAnchor.MiddleCenter;
@@ -2355,6 +2421,7 @@ void InitPortalVideoPlayers()
         mainNewGameBtn = CreateMenuButton("StartNewGameBtn", stackRT, "START NEW GAME", 430f, 62f, ButtonStyle.Secondary, OnClickStartNewGame);
 
         // Common buttons
+        mainTutorialBtn = CreateMenuButton("TutorialBtn", stackRT, "TUTORIAL", 430f, 62f, ButtonStyle.Secondary, OnClickTutorial);
         mainSettingsBtn = CreateMenuButton("SettingsBtn", stackRT, "SETTINGS", 430f, 62f, ButtonStyle.Secondary, () => OnClickOpenSettings(MenuView.MainMenu));
         mainQuitBtn = CreateMenuButton("QuitBtn", stackRT, "QUIT", 430f, 58f, ButtonStyle.Subtle, OnClickQuit);
 

@@ -129,6 +129,12 @@ public class EndlessRunner : MonoBehaviour
         ClearBadges();
         spawner = null;
 
+        if (TutorialMode.Active)
+        {
+            EndlessMode.Active = false;
+            return;
+        }
+
         // Returning to an arena already beaten means an endless run.
         EndlessMode.Active = EndlessMode.IsArena(scene) && EndlessMode.IsCleared(scene);
 

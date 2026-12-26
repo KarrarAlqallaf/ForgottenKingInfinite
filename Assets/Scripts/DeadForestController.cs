@@ -103,6 +103,13 @@ public class DeadForestController : MonoBehaviour
 
     void Awake()
     {
+        if (TutorialMode.Active)
+        {
+            HideAllLandmarks();
+            enabled = false;
+            return;
+        }
+
         StoryDialogueUI.EnsureInCurrentScene();
         if (spawner == null) spawner = FindAnyObjectByType<SpawnController>();
         if (spawner != null)

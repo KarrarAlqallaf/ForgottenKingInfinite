@@ -356,7 +356,7 @@ public class StoryDialogueUI : MonoBehaviour
         // Journal hint pill visibility
         if (journalHintRoot != null)
         {
-            bool showHint = !menuBlocking && !dead && !documentOpen && !journalOpen && !transitioning;
+            bool showHint = !TutorialMode.Active && !menuBlocking && !dead && !documentOpen && !journalOpen && !transitioning;
             if (journalHintRoot.gameObject.activeSelf != showHint)
                 journalHintRoot.gameObject.SetActive(showHint);
             if (showHint && journalHintText != null)
@@ -424,7 +424,8 @@ public class StoryDialogueUI : MonoBehaviour
         // Open Journal with J key (or Select/Back on controller)
         var kbNow = Keyboard.current;
         var gpNow = Gamepad.current;
-        if ((kbNow != null && kbNow.jKey.wasPressedThisFrame) || (gpNow != null && gpNow.selectButton.wasPressedThisFrame))
+        if (!TutorialMode.Active &&
+            ((kbNow != null && kbNow.jKey.wasPressedThisFrame) || (gpNow != null && gpNow.selectButton.wasPressedThisFrame)))
         {
             ToggleJournal();
             return;
