@@ -1,0 +1,10 @@
+<linker>
+  <assembly fullname="Unity.Services.Core" preserve="all"/>
+  <assembly fullname="Unity.Services.Core.Internal" preserve="all"/>
+  <assembly fullname="Unity.Services.Authentication" preserve="all"/>
+  <assembly fullname="Unity.Services.Leaderboards" preserve="all"/>
+  <assembly fullname="Newtonsoft.Json" preserve="all"/>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="LeaderboardScoreMetadata" preserve="all"/>
+  </assembly>
+</linker>

@@ -436,6 +436,16 @@ public static class GameSettings
         return true;
     }
 
+    /// <summary>
+    /// Applies and locks the player's chosen difficulty when starting a new game
+    /// from the Main Menu's New Game difficulty selection screen.
+    /// </summary>
+    public static void SelectDifficultyForNewGame(EnemyDifficultyTier tier)
+    {
+        EnsureInitialized();
+        SetDifficultyTierInternal(tier, lockAfter: true);
+    }
+
     /// <summary>Permanently locks the currently selected enemy difficulty so it cannot be changed again.</summary>
     public static void LockEnemyDifficulty()
     {

@@ -91,6 +91,12 @@ public class EnemyDifficultyTests
         GameSettings.ResetAllDefaults();
         Assert.IsTrue(GameSettings.IsEnemyDifficultyLocked);
         Assert.AreEqual(EnemyDifficultyTier.Hard, GameSettings.DifficultyTier);
+
+        // Starting a new game via SelectDifficultyForNewGame allows choosing a new difficulty and locks it
+        GameSettings.SelectDifficultyForNewGame(EnemyDifficultyTier.ExtraHard);
+        Assert.IsTrue(GameSettings.IsEnemyDifficultyLocked);
+        Assert.AreEqual(EnemyDifficultyTier.ExtraHard, GameSettings.DifficultyTier);
+        Assert.AreEqual(GameSettings.GetDifficultyMultiplier(EnemyDifficultyTier.ExtraHard), GameSettings.EnemyDifficulty, 0.0001f);
     }
 
     [Test]
