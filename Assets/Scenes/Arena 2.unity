@@ -1383,6 +1383,8 @@ MonoBehaviour:
   runDustMinSpeed: 3.5
   runDustInterval: 0.085
   landMinSpeed: 6
+  feetLift: 0.85
+  landLift: 0.5
 --- !u!82 &503261468
 AudioSource:
   m_ObjectHideFlags: 0
@@ -2249,7 +2251,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 881879490}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -2725,7 +2727,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1123502128}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -3341,6 +3343,7 @@ MonoBehaviour:
   slideDustLife: 0.42
   slideDustAlpha: 0.42
   slideDustSpeed: 2.4
+  slideDustRise: -1
   worldScale: 1
 --- !u!114 &1616347221
 MonoBehaviour:
@@ -3379,6 +3382,7 @@ MonoBehaviour:
   bossMaxScale: 2.15
   bossBaseHealthMultiplier: 6
   bossHealthPerCycle: 0.45
+  enemyFinishDifficulty: 1
   showRoundUI: 1
   minX: -25
   maxX: 25
@@ -3863,7 +3867,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1692398019}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -4116,6 +4120,64 @@ Transform:
   - {fileID: 1119967175}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1990000001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1990000002}
+  - component: {fileID: 1990000003}
+  m_Layer: 0
+  m_Name: MagicalCloudWalls
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1990000002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1990000001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1990000003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1990000001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c7a3e8b14d9f426a9c8e1f2b3a4d5e6f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ArenaMagicalCloudWalls
+  forceInAnyScene: 0
+  shadowColor: {r: 0.06, g: 0.09, b: 0.24, a: 1}
+  midColor: {r: 0.2, g: 0.34, b: 0.68, a: 1}
+  rimColor: {r: 0.64, g: 0.89, b: 1, a: 1}
+  auroraColor: {r: 0.6, g: 0.38, b: 1, a: 1}
+  sparkColor: {r: 0.86, g: 0.96, b: 1, a: 1}
+  cloudScale: 0.22
+  driftSpeed: 0.34
+  billowSpeed: 0.28
+  rimGlow: 1.55
+  auroraIntensity: 0.72
+  sparkIntensity: 2.15
+  enableParticles: 1
+  particleDensity: 1
 --- !u!1 &2051980012
 GameObject:
   m_ObjectHideFlags: 0
@@ -4258,3 +4320,4 @@ SceneRoots:
   - {fileID: 1631491909}
   - {fileID: 308338374}
   - {fileID: 1937563408}
+  - {fileID: 1990000002}

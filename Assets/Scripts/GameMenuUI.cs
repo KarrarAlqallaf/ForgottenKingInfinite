@@ -3405,7 +3405,7 @@ void InitPortalVideoPlayers()
         labRT.anchorMin = Vector2.zero;
         labRT.anchorMax = Vector2.one;
         labRT.offsetMin = new Vector2(14f, 0f);
-        labRT.offsetMax = new Vector2(-BadgeWidth, 0f);
+        labRT.offsetMax = new Vector2(-14f, 0f);
 
         subBadgeText = CreateText("SubBadge", rt, "", 14, GameFonts.Label, TextAnchor.MiddleRight, ColTextGold, FontStyle.Normal);
         var subRT = subBadgeText.rectTransform;

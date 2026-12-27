@@ -40,9 +40,9 @@ public class MusicManager : MonoBehaviour
         ("ForbiddenLibrary", "Library"),
         ("CaveHub",          "CaveHub"),
         ("DeadForest",       "Forest"),
-        ("SunkenCrypt",      "Sunken"),
+        ("SunkenCrypt",      "CaveHub"),
         ("Arena 1",          "Forest"),
-        ("Arena 2",          "Sunken"),
+        ("Arena 2",          "CaveHub"),
         ("Arena 3",          "CaveHub"),
     };
 
